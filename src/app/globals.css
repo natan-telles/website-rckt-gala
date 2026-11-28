@@ -1,0 +1,489 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+
+@custom-variant dark (&:is(.dark *));
+
+/* ==========================================================
+   ROCKET GALA 26' — identidade visual (briefing)
+   Vinho veludo, bordô, preto profundo, marfim, dourado, vermelho tapete
+   ========================================================== */
+:root {
+  --wine: #6B0F1A;
+  --bordeaux: #3D0A10;
+  --black: #0E0B0C;
+  --ivory: #F3ECE2;
+  --gold: #C9A45C;
+  --carpet: #B3121F;
+  --ivory-dim: #B8ADA0;
+  --ivory-faint: #7A6F66;
+  --line: #2A1A1C;
+
+  /* shadcn/ui tokens mapeados na paleta da Gala */
+  --radius: 0.75rem;
+  --background: var(--black);
+  --foreground: var(--ivory);
+  --card: #140F10;
+  --card-foreground: var(--ivory);
+  --popover: #140F10;
+  --popover-foreground: var(--ivory);
+  --primary: var(--carpet);
+  --primary-foreground: var(--ivory);
+  --secondary: var(--gold);
+  --secondary-foreground: var(--black);
+  --muted: #1C1416;
+  --muted-foreground: var(--ivory-dim);
+  --accent: rgba(201, 164, 92, 0.12);
+  --accent-foreground: var(--gold);
+  --destructive: var(--carpet);
+  --border: var(--line);
+  --input: var(--line);
+  --ring: var(--gold);
+}
+
+@theme inline {
+  --color-wine: var(--wine);
+  --color-bordeaux: var(--bordeaux);
+  --color-black: var(--black);
+  --color-ivory: var(--ivory);
+  --color-gold: var(--gold);
+  --color-carpet: var(--carpet);
+  --color-ivory-dim: var(--ivory-dim);
+  --color-ivory-faint: var(--ivory-faint);
+  --color-line: var(--line);
+  --font-playfair: var(--font-playfair);
+  --font-pinyon: var(--font-pinyon);
+  --font-montserrat: var(--font-montserrat);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+}
+
+@layer base {
+  * { @apply border-border outline-ring/50; }
+}
+
+body {
+  background-color: var(--black);
+  color: var(--ivory);
+  font-family: var(--font-montserrat), -apple-system, sans-serif;
+  font-weight: 300;
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Títulos: Playfair em caixa alta */
+.font-display {
+  font-family: var(--font-playfair), Georgia, serif;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  line-height: 1;
+}
+
+/* Detalhe manuscrito: só em palavras curtas (dress code, a night to remember) */
+.font-script {
+  font-family: var(--font-pinyon), "Brush Script MT", cursive;
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+/* Texto, botões e menus: Montserrat; em botões, caixa alta com letras espaçadas */
+.font-body {
+  font-family: var(--font-montserrat), sans-serif;
+}
+
+.font-label {
+  font-family: var(--font-montserrat), sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 0.28em;
+  font-weight: 500;
+}
+
+/* Linha fina dourada (separador de seção) */
+.gold-line {
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--gold) 20%, var(--gold) 80%, transparent);
+  opacity: 0.7;
+}
+
+.gold-line-solid {
+  height: 1px;
+  background: var(--gold);
+  opacity: 0.6;
+}
+
+/* Botões */
+@layer components {
+/* ------------------------------------------------------------------ */
+/* Botões: cantos chanfrados (art déco), moldura dupla em fio dourado,  */
+/* brilho que varre no hover e ícone que "anda". corner-shape cai       */
+/* para cantos arredondados em navegadores sem suporte.                 */
+/* ------------------------------------------------------------------ */
+.btn-carpet,
+.btn-gold,
+.btn-gold-outline {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 14px;
+  corner-shape: bevel;
+  font-family: var(--font-montserrat), sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 0.25em;
+  transition: background-color 0.3s ease, color 0.3s ease, transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.35s ease;
+}
+/* brilho que atravessa o botão */
+.btn-carpet::before,
+.btn-gold::before,
+.btn-gold-outline::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(105deg, transparent 35%, rgba(255, 244, 214, 0.28) 50%, transparent 65%);
+  transform: translateX(-130%);
+  transition: transform 0.9s cubic-bezier(0.2, 0.8, 0.2, 1);
+  pointer-events: none;
+}
+.btn-carpet:hover::before,
+.btn-gold:hover::before,
+.btn-gold-outline:hover::before { transform: translateX(130%); }
+/* ícone (seta) anda um pouco no hover */
+.btn-carpet > svg:last-child,
+.btn-gold > svg:last-child,
+.btn-gold-outline > svg:last-child { transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.btn-carpet:hover > svg:last-child,
+.btn-gold:hover > svg:last-child,
+.btn-gold-outline:hover > svg:last-child { transform: translateX(4px); }
+.btn-carpet:active,
+.btn-gold:active,
+.btn-gold-outline:active { transform: translateY(1px) scale(0.985); }
+.btn-carpet:disabled,
+.btn-gold:disabled,
+.btn-gold-outline:disabled { opacity: 0.55; cursor: not-allowed; transform: none; }
+.btn-carpet:disabled::before,
+.btn-gold:disabled::before,
+.btn-gold-outline:disabled::before { display: none; }
+
+/* Primário: tapete vermelho com moldura dupla dourada */
+.btn-carpet {
+  background: linear-gradient(180deg, #C8151F 0%, var(--carpet) 55%, #8E0E19 100%);
+  color: var(--ivory);
+  font-weight: 600;
+  box-shadow:
+    inset 0 0 0 3px var(--carpet),
+    inset 0 0 0 4px rgba(201, 164, 92, 0.65),
+    0 0 0 1px rgba(201, 164, 92, 0.5),
+    0 10px 36px rgba(179, 18, 31, 0.28);
+}
+.btn-carpet:hover {
+  background: linear-gradient(180deg, #D81A26 0%, #C8151F 55%, #9E101C 100%);
+  transform: translateY(-2px);
+  box-shadow:
+    inset 0 0 0 3px #C8151F,
+    inset 0 0 0 4px rgba(232, 200, 120, 0.9),
+    0 0 0 1px rgba(232, 200, 120, 0.8),
+    0 16px 48px rgba(179, 18, 31, 0.45),
+    0 0 40px rgba(201, 164, 92, 0.18);
+}
+
+/* Secundário: dourado sólido com moldura escura interna */
+.btn-gold {
+  background: linear-gradient(180deg, #E8C878 0%, var(--gold) 60%, #B08D45 100%);
+  color: var(--black);
+  font-weight: 600;
+  box-shadow:
+    inset 0 0 0 3px var(--gold),
+    inset 0 0 0 4px rgba(14, 11, 12, 0.45),
+    0 10px 30px rgba(201, 164, 92, 0.18);
+}
+.btn-gold:hover {
+  background: linear-gradient(180deg, #F3DA96 0%, #D9B46C 60%, #C09A4E 100%);
+  transform: translateY(-2px);
+  box-shadow:
+    inset 0 0 0 3px #D9B46C,
+    inset 0 0 0 4px rgba(14, 11, 12, 0.55),
+    0 16px 40px rgba(201, 164, 92, 0.32);
+}
+
+/* Terciário: contorno em fio duplo, preenche de dourado no hover */
+.btn-gold-outline {
+  background: rgba(201, 164, 92, 0.04);
+  color: var(--gold);
+  font-weight: 500;
+  box-shadow:
+    inset 0 0 0 1px var(--gold),
+    inset 0 0 0 3px transparent,
+    inset 0 0 0 4px rgba(201, 164, 92, 0.35);
+}
+.btn-gold-outline:hover {
+  background: var(--gold);
+  color: var(--black);
+  transform: translateY(-2px);
+  box-shadow:
+    inset 0 0 0 1px var(--gold),
+    inset 0 0 0 3px var(--gold),
+    inset 0 0 0 4px rgba(14, 11, 12, 0.5),
+    0 12px 36px rgba(201, 164, 92, 0.25);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn-carpet, .btn-gold, .btn-gold-outline { transition: none; }
+  .btn-carpet::before, .btn-gold::before, .btn-gold-outline::before { display: none; }
+  .btn-carpet:hover, .btn-gold:hover, .btn-gold-outline:hover { transform: none; }
+}
+
+/* Moldura da Gala: chanfro + fio dourado duplo (modais, cards, tabela) */
+.gala-frame {
+  border-radius: 18px;
+  corner-shape: bevel;
+  box-shadow:
+    inset 0 0 0 1px rgba(201, 164, 92, 0.55),
+    inset 0 0 0 5px var(--card, #140F10),
+    inset 0 0 0 6px rgba(201, 164, 92, 0.22);
+}
+.gala-frame--thin {
+  border-radius: 14px;
+  corner-shape: bevel;
+  box-shadow:
+    inset 0 0 0 1px rgba(201, 164, 92, 0.4),
+    inset 0 0 0 4px transparent,
+    inset 0 0 0 5px rgba(201, 164, 92, 0.14);
+}
+
+/* Card de ingresso: chanfro, fio duplo, elevação no hover; destaque com brilho dourado */
+.ticket-card {
+  border-radius: 16px;
+  corner-shape: bevel;
+  background:
+    radial-gradient(120% 60% at 50% -10%, rgba(201, 164, 92, 0.08), transparent 60%),
+    rgba(22, 15, 16, 0.95);
+  box-shadow:
+    inset 0 0 0 1px rgba(201, 164, 92, 0.35),
+    inset 0 0 0 4px transparent,
+    inset 0 0 0 5px rgba(201, 164, 92, 0.1),
+    0 18px 50px rgba(0, 0, 0, 0.45);
+  transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.35s ease;
+}
+.ticket-card:hover {
+  transform: translateY(-6px);
+  box-shadow:
+    inset 0 0 0 1px rgba(201, 164, 92, 0.75),
+    inset 0 0 0 4px transparent,
+    inset 0 0 0 5px rgba(201, 164, 92, 0.22),
+    0 28px 70px rgba(0, 0, 0, 0.55),
+    0 0 50px rgba(201, 164, 92, 0.1);
+}
+.ticket-card--highlight {
+  background:
+    radial-gradient(120% 60% at 50% -10%, rgba(201, 164, 92, 0.2), transparent 60%),
+    linear-gradient(180deg, rgba(61, 10, 16, 0.75), rgba(22, 15, 16, 0.98));
+  box-shadow:
+    inset 0 0 0 1px var(--gold),
+    inset 0 0 0 4px transparent,
+    inset 0 0 0 5px rgba(201, 164, 92, 0.3),
+    0 18px 50px rgba(0, 0, 0, 0.5),
+    0 0 60px rgba(201, 164, 92, 0.12);
+}
+.ticket-card--highlight:hover {
+  box-shadow:
+    inset 0 0 0 1px #E8C878,
+    inset 0 0 0 4px transparent,
+    inset 0 0 0 5px rgba(232, 200, 120, 0.4),
+    0 28px 70px rgba(0, 0, 0, 0.6),
+    0 0 80px rgba(201, 164, 92, 0.2);
+}
+/* "Picote" do ingresso: linha tracejada com um losango no meio */
+.ticket-perf {
+  position: relative;
+  height: 1px;
+  background-image: linear-gradient(90deg, rgba(201, 164, 92, 0.55) 0 6px, transparent 6px 12px);
+  background-size: 12px 1px;
+}
+.ticket-perf::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  background: var(--gold);
+  transform: translate(-50%, -50%) rotate(45deg);
+  box-shadow: 0 0 0 4px #160F10;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ticket-card, .ticket-card:hover { transition: none; transform: none; }
+}
+
+/* Campos de formulário */
+.input-gala {
+  width: 100%;
+  background: var(--black);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  corner-shape: bevel;
+  color: var(--ivory);
+  padding: 0.75rem 0.9rem;
+  font-family: var(--font-montserrat), sans-serif;
+  font-size: 0.8rem;
+  outline: none;
+  transition: border-color 0.2s ease, box-shadow 0.25s ease;
+}
+.input-gala::placeholder { color: var(--ivory-faint); }
+.input-gala:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(201, 164, 92, 0.14), 0 0 24px rgba(201, 164, 92, 0.1); }
+
+}
+
+/* Cortina de veludo: foto procedural + vinheta + sanefa */
+.curtain-overlay {
+  background:
+    radial-gradient(ellipse at 50% 30%, rgba(14, 11, 12, 0) 0%, rgba(14, 11, 12, 0.35) 60%, rgba(14, 11, 12, 0.9) 100%),
+    linear-gradient(180deg, rgba(14, 11, 12, 0.55) 0%, rgba(14, 11, 12, 0) 25%, rgba(14, 11, 12, 0) 60%, rgba(14, 11, 12, 1) 100%);
+}
+
+/* Tapete vermelho em perspectiva (seção de ingressos / dress code) */
+.red-carpet {
+  background:
+    linear-gradient(180deg, rgba(14, 11, 12, 1) 0%, rgba(14, 11, 12, 0) 30%),
+    linear-gradient(180deg, var(--bordeaux) 0%, var(--carpet) 100%);
+  clip-path: polygon(38% 0, 62% 0, 100% 100%, 0 100%);
+}
+
+/* Fotos P&B com granulação (seções de clima) */
+.photo-bw img {
+  filter: grayscale(1) contrast(1.15) brightness(0.9);
+  transition: filter 0.6s ease, transform 0.9s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.photo-bw:hover img { filter: grayscale(0.85) contrast(1.1) brightness(1); transform: scale(1.03); }
+
+/* Grão de filme */
+.grain-overlay {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  animation: grainShift 1.4s steps(6) infinite;
+}
+
+@keyframes grainShift {
+  0% { transform: translate(0, 0); }
+  20% { transform: translate(-3%, 2%); }
+  40% { transform: translate(2%, -3%); }
+  60% { transform: translate(-2%, -1%); }
+  80% { transform: translate(3%, 3%); }
+  100% { transform: translate(0, 0); }
+}
+
+/* Entrada suave dos blocos do hero */
+@keyframes riseIn {
+  0% { opacity: 0; transform: translateY(14px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+.rise-1 { animation: riseIn 0.9s cubic-bezier(0.16, 1, 0.3, 1) 0.1s both; }
+.rise-2 { animation: riseIn 0.9s cubic-bezier(0.16, 1, 0.3, 1) 0.3s both; }
+.rise-3 { animation: riseIn 0.9s cubic-bezier(0.16, 1, 0.3, 1) 0.5s both; }
+.rise-4 { animation: riseIn 0.9s cubic-bezier(0.16, 1, 0.3, 1) 0.7s both; }
+
+/* Cortinas se abrindo (hero) */
+@keyframes curtainLeft { to { transform: translateX(-100%); } }
+@keyframes curtainRight { to { transform: translateX(100%); } }
+.curtain-left { animation: curtainLeft 1.6s cubic-bezier(0.7, 0, 0.3, 1) 0.4s both; }
+.curtain-right { animation: curtainRight 1.6s cubic-bezier(0.7, 0, 0.3, 1) 0.4s both; }
+
+/* Brilho dourado discreto que pulsa no selo */
+@keyframes goldPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(201, 164, 92, 0.35); }
+  50% { box-shadow: 0 0 0 6px rgba(201, 164, 92, 0); }
+}
+.gold-pulse { animation: goldPulse 2.6s ease-in-out infinite; }
+
+/* Revelação ao rolar */
+.reveal {
+  opacity: 0;
+  transform: translateY(22px);
+  transition: opacity 0.9s cubic-bezier(0.16, 1, 0.3, 1), transform 0.9s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.reveal.is-visible { opacity: 1; transform: none; }
+
+/* Accordion */
+.accordion-panel {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.35s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.accordion-panel[data-open="true"] { grid-template-rows: 1fr; }
+.accordion-panel > div { overflow: hidden; }
+
+/* Scrollbar fina */
+::-webkit-scrollbar { width: 5px; height: 5px; }
+::-webkit-scrollbar-track { background: var(--black); }
+::-webkit-scrollbar-thumb { background: var(--line); }
+::-webkit-scrollbar-thumb:hover { background: var(--gold); }
+
+/* Impressão do ingresso */
+@media print {
+  @page { margin: 1cm; size: auto; }
+  body { background: white !important; color: black !important; }
+  .no-print { display: none !important; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .grain-overlay, .gold-pulse, .curtain-left, .curtain-right { animation: none !important; }
+  .curtain-left { transform: translateX(-100%); }
+  .curtain-right { transform: translateX(100%); }
+  .reveal { opacity: 1; transform: none; transition: none; }
+}
+
+/* ==========================================================
+   HERO EM DOIS ATOS: cortina que se abre no scroll + palco
+   ========================================================== */
+/* Cada metade mostra metade da foto da cortina (2x de largura) e tem a borda
+   interna escurecida, como a dobra onde os dois panos se encontram */
+.curtain-half {
+  background-image: url("/img/gala/curtain.jpg");
+  background-size: 200% 100%;
+  background-repeat: no-repeat;
+  will-change: transform;
+}
+.curtain-half-left {
+  background-position: left center;
+  box-shadow: inset -40px 0 60px -20px rgba(14, 11, 12, 0.85);
+}
+.curtain-half-right {
+  background-position: right center;
+  box-shadow: inset 40px 0 60px -20px rgba(14, 11, 12, 0.85);
+}
+
+/* Feixe do holofote: cone dourado que nasce no topo e se abre até o chão */
+.spotlight-cone {
+  background: linear-gradient(180deg, rgba(232, 200, 120, 0.42) 0%, rgba(201, 164, 92, 0.16) 45%, rgba(201, 164, 92, 0) 100%);
+  clip-path: polygon(46% 0, 54% 0, 96% 100%, 4% 100%);
+  filter: blur(14px);
+}
+
+/* Enquanto o convite está fechado, a entrada do hero fica pausada */
+.hero-wrap:not(.is-ready) .rise-1,
+.hero-wrap:not(.is-ready) .rise-2,
+.hero-wrap:not(.is-ready) .rise-3,
+.hero-wrap:not(.is-ready) .rise-4 {
+  animation-play-state: paused;
+}
