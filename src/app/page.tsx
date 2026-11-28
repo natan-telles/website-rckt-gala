@@ -22,7 +22,7 @@ import { ACCESS_LABELS, BRAND, DAY, GALA } from '@/lib/event';
 import type { PublicProduct } from '@/types/database';
 import type { ProductsResponse } from '@/app/api/products/route';
 
-import fotoEvento from '../../public/img/gala/gala-evento.jpg';
+import fotoEvento from '../../public/img/gala/gala-trofeu.jpg';
 import fotoDressCode from '../../public/img/gala/gala-dresscode.jpg';
 import fotoCortinas from '../../public/img/gala/gala-cortinas.jpg';
 
@@ -133,7 +133,7 @@ export default function Home() {
           <div className="grid grid-cols-1 md:grid-cols-12 gap-12 md:gap-16 items-center">
             <Reveal className="md:col-span-5">
               <div className="photo-bw relative aspect-[4/5] border border-[#C9A45C]/40 overflow-hidden">
-                <Image src={fotoEvento} alt="Convidados de gala entrando no salão, vistos por entre as cortinas vermelhas" fill placeholder="blur" sizes="(min-width: 768px) 40vw, 100vw" className="object-cover" />
+                <Image src={fotoEvento} alt="Duas mãos disputando um troféu dourado diante de uma cortina vermelha" fill placeholder="blur" sizes="(min-width: 768px) 40vw, 100vw" className="object-cover" />
               </div>
             </Reveal>
             <Reveal className="md:col-span-7" delay={120}>
