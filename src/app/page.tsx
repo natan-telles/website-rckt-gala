@@ -18,7 +18,7 @@ import { FindOrderModal } from '@/components/FindOrderModal';
 import { ShareSiteQrModal } from '@/components/ShareSiteQrModal';
 import { FALLBACK_PRODUCTS, savingsCents } from '@/lib/products';
 import { formatPrice } from '@/lib/payments/format';
-import { ACCESS_LABELS, BRAND, DAY, GALA } from '@/lib/event';
+import { ACCESS_LABELS, BRAND, DAY, GALA, CARD_MAX_INSTALLMENTS } from '@/lib/event';
 import type { PublicProduct } from '@/types/database';
 import type { ProductsResponse } from '@/app/api/products/route';
 
@@ -57,7 +57,7 @@ const FAQ: Array<{ q: string; a: React.ReactNode }> = [
   },
   {
     q: 'Quais as formas de pagamento?',
-    a: 'Pix, direto no site. O QR Code fica válido por 30 minutos; se expirar, é só gerar outro.',
+    a: `Pix (direto no site, QR Code válido por 30 minutos) ou cartão de crédito em até ${CARD_MAX_INSTALLMENTS}x pelo Mercado Pago. O Pix tem o preço de tabela; no cartão o valor é um pouco maior, porque inclui a taxa da operadora.`,
   },
   {
     q: 'Posso trocar ou cancelar meu ingresso?',
@@ -210,7 +210,9 @@ export default function Home() {
                         {savings && product.compare_price_cents && (
                           <span className="block text-[10px] text-[#7A6F66] line-through">{formatPrice(product.compare_price_cents)}</span>
                         )}
-                        <span className="font-display text-3xl text-[#F3ECE2] block leading-none mt-1">{formatPrice(product.price_cents)}</span>
+                        <span className="font-display text-3xl text-[#F3ECE2] block leading-none mt-1">
+                          {formatPrice(product.price_cents)} <span className="font-label text-[8px] text-[#C9A45C] align-middle">no Pix</span>
+                        </span>
                         <span className="block text-[10px] text-[#B8ADA0] mt-2 min-h-[1.5em]">
                           {product.quantity > 1
                             ? `${formatPrice(Math.round(product.price_cents / product.quantity))} por pessoa · economia de ${formatPrice(savings ?? 0)}`
@@ -218,6 +220,9 @@ export default function Home() {
                               ? `Economia de ${formatPrice(savings)}`
                               : ' '}
                         </span>
+                        {product.card_price_cents && (
+                          <span className="block text-[10px] text-[#7A6F66] mt-1">ou {formatPrice(product.card_price_cents)} no cartão em até {CARD_MAX_INSTALLMENTS}x</span>
+                        )}
 
                         <Button
                           onClick={() => setCheckoutProduct(product)}
@@ -236,7 +241,7 @@ export default function Home() {
             </div>
 
             <Reveal className="text-center mt-10">
-              <p className="font-label text-[8px] text-[#7A6F66]">Pagamento via Pix · ingressos no e-mail na hora · consulte em &ldquo;Meus ingressos&rdquo;</p>
+              <p className="font-label text-[8px] text-[#7A6F66]">Pix ou cartão em até {CARD_MAX_INSTALLMENTS}x · ingressos no e-mail na hora · consulte em &ldquo;Meus ingressos&rdquo;</p>
             </Reveal>
           </div>
         </section>

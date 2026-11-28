@@ -17,10 +17,13 @@ export function PaymentReturn() {
   const router = useRouter();
   const query = searchParams.toString();
 
-  const [status, setStatus] = useState<ConfirmStatus | 'checking' | 'error'>('checking');
-  const [orderId, setOrderId] = useState<string | null>(null);
+  // Cartão recusado ou comprador desistiu no Mercado Pago: volta sem payment_id ou com ?falha=1
+  const abandoned = searchParams.get('falha') === '1' || searchParams.get('status') === 'rejected' || searchParams.get('payment_id') === 'null';
+  const [status, setStatus] = useState<ConfirmStatus | 'checking' | 'error' | 'abandoned'>(abandoned ? 'abandoned' : 'checking');
+  const [orderId, setOrderId] = useState<string | null>(searchParams.get('external_reference'));
 
   useEffect(() => {
+    if (abandoned) return;
     let cancelled = false;
     let attempts = 0;
     let timer: ReturnType<typeof setTimeout>;
@@ -66,7 +69,7 @@ export function PaymentReturn() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [query, router]);
+  }, [query, router, abandoned]);
 
   return (
     <div className="bg-[#160F10] text-[#F3ECE2] border border-[#C9A45C]/60 w-full max-w-sm p-6 shadow-2xl text-center">
@@ -83,16 +86,26 @@ export function PaymentReturn() {
       {status !== 'checking' && (
         <>
           <AlertCircle className="w-8 h-8 text-[#B3121F] mx-auto mb-3" />
-          <h1 className="font-display text-xl mb-2">{status === 'not_paid' ? 'Aguardando pagamento' : 'Não foi possível confirmar'}</h1>
+          <h1 className="font-display text-xl mb-2">
+            {status === 'not_paid' ? 'Aguardando pagamento' : status === 'abandoned' ? 'Pagamento não concluído' : 'Não foi possível confirmar'}
+          </h1>
           <p className="text-xs text-[#B8ADA0] leading-loose font-light">
             {status === 'not_paid'
-              ? 'Ainda não recebemos a confirmação do Pix. Assim que ela chegar, os ingressos vão para o seu e-mail.'
-              : 'Se você já pagou, consulte "Meus ingressos" na página inicial ou fale com a organização.'}
+              ? 'Ainda não recebemos a confirmação do pagamento. Assim que ela chegar, os ingressos vão para o seu e-mail.'
+              : status === 'abandoned'
+                ? 'O cartão não foi aprovado ou o pagamento foi cancelado. Sua reserva continua valendo por alguns minutos: volte ao site e tente de novo, com outro cartão ou via Pix.'
+                : 'Se você já pagou, consulte "Meus ingressos" na página inicial ou fale com a organização.'}
           </p>
-          {orderId && (
-            <Link href={`/pedido/${orderId}`} className="btn-gold-outline inline-block px-6 py-3 mt-5 text-[9px]">
-              Abrir meu pedido
+          {status === 'abandoned' ? (
+            <Link href="/#ingressos" className="btn-carpet inline-block px-6 py-3 mt-5 text-[9px]">
+              Tentar novamente
             </Link>
+          ) : (
+            orderId && (
+              <Link href={`/pedido/${orderId}`} className="btn-gold-outline inline-block px-6 py-3 mt-5 text-[9px]">
+                Abrir meu pedido
+              </Link>
+            )
           )}
         </>
       )}

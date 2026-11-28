@@ -58,6 +58,14 @@ export const MAX_AGE = 99;
 /** Minutos que o Pix fica válido (mínimo aceito pelo Mercado Pago: 30) */
 export const RESERVATION_MINUTES = 30;
 
+/** Cartão: parcelas máximas (juros por conta do comprador, direto no Mercado Pago) */
+export const CARD_MAX_INSTALLMENTS = 2;
+
+export const PAYMENT_METHOD_LABELS = {
+  pix: { label: 'Pix', short: 'PIX' },
+  card: { label: 'Cartão de crédito', short: 'CARTÃO' },
+} as const;
+
 export const ACCESS_LABELS: Record<TicketAccess, { label: string; short: string; events: string }> = {
   gala: { label: 'Rocket Gala', short: 'GALA', events: `Rocket Gala · ${GALA.dateShort}` },
   day: { label: 'Rocket Day', short: 'DAY', events: `Rocket Day · ${DAY.dateShort}` },

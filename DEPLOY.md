@@ -69,13 +69,21 @@ várias linhas `CHAVE=valor` e separa sozinho.
 1. mercadopago.com.br/developers → *Suas integrações* → aplicação **Rocket Gala** → *Webhooks*.
 2. Modo **Produção** → URL:
    `https://gala.rcktservice.stream/api/webhooks/mercadopago?token=SEU_PAYMENT_WEBHOOK_TOKEN`
-3. Evento: **Order** (API Orders). Salvar.
+3. Eventos: **Order** (API Orders — Pix) **e Pagamentos** (Checkout Pro — cartão). Salvar.
 4. Copiar a **Assinatura secreta** → `MERCADO_PAGO_WEBHOOK_SECRET` na Vercel → Redeploy.
 5. Testar: comprar um ingresso de verdade (o mais barato, R$ 29,90) e conferir que o e-mail chega.
    Depois cancele/estorne no painel do Mercado Pago se quiser.
 
 Mesmo sem o webhook o site confirma o pagamento por consulta (polling); o webhook só deixa
 a confirmação instantânea e cobre quem fecha a aba antes de pagar.
+
+### Cartão (Checkout Pro)
+
+- O site manda o comprador para a página do Mercado Pago e ele volta para `/pagamento/retorno`.
+- Parcelas: `CARD_MAX_INSTALLMENTS` em `src/lib/event.ts` (hoje 2x, juros por conta do comprador).
+- Preço no cartão: campo "Preço no cartão" em `/admin/products` (vazio = o ingresso só aceita Pix).
+- Em *Seu Negócio → Custos → Pagamento on-line*, escolha receber o cartão **na hora** (taxa 4,98%).
+- Banco já existente: rode `supabase/migrations/2026-11-28-cartao.rckt_gala.sql` uma vez.
 
 ## 5. Resend (e-mail)
 

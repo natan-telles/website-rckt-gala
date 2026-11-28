@@ -14,6 +14,7 @@ interface ProductInput {
   access?: unknown;
   badge?: unknown;
   compare_price_cents?: unknown;
+  card_price_cents?: unknown;
   sort_order?: unknown;
   is_active?: unknown;
   capacity?: unknown;
@@ -62,6 +63,11 @@ function parseInput(body: ProductInput, partial: boolean) {
     if (body.compare_price_cents === null || body.compare_price_cents === '') updates.compare_price_cents = null;
     else if (!isInt(body.compare_price_cents) || (body.compare_price_cents as number) <= 0) errors.push('Preço "de" inválido.');
     else updates.compare_price_cents = body.compare_price_cents as number;
+  }
+  if (has('card_price_cents')) {
+    if (body.card_price_cents === null || body.card_price_cents === '') updates.card_price_cents = null;
+    else if (!isInt(body.card_price_cents) || (body.card_price_cents as number) <= 0) errors.push('Preço no cartão inválido.');
+    else updates.card_price_cents = body.card_price_cents as number;
   }
   if (has('sort_order')) {
     if (!isInt(body.sort_order)) errors.push('Ordem deve ser um número inteiro.');

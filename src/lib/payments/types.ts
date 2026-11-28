@@ -5,6 +5,10 @@ export interface CreateCheckoutInput {
   orderId: string;
   amountCents: number;
   description: string;
+  /** pix (QR no site) ou card (checkout hospedado do gateway). Default: pix */
+  paymentMethod?: 'pix' | 'card';
+  /** Parcelas máximas no cartão (juros por conta do comprador) */
+  maxInstallments?: number;
   expiresInMinutes: number;
   customer: {
     name: string;

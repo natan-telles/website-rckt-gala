@@ -19,6 +19,7 @@ interface FormState {
   description: string;
   price: string;          // em reais, ex.: "89,90"
   comparePrice: string;
+  cardPrice: string;
   quantity: string;
   access: TicketAccess;
   badge: string;
@@ -28,7 +29,7 @@ interface FormState {
   isActive: boolean;
 }
 
-const EMPTY: FormState = { slug: '', name: '', description: '', price: '', comparePrice: '', quantity: '1', access: 'gala', badge: '', sortOrder: '10', capacity: '', salesEndAt: '', isActive: true };
+const EMPTY: FormState = { slug: '', name: '', description: '', price: '', comparePrice: '', cardPrice: '', quantity: '1', access: 'gala', badge: '', sortOrder: '10', capacity: '', salesEndAt: '', isActive: true };
 
 function toCents(value: string) {
   const n = Number(value.replace(/\./g, '').replace(',', '.'));
@@ -83,7 +84,7 @@ function ProductsPanel({ password }: { password: string }) {
 
   const edit = (p: AdminProduct) =>
     setForm({
-      id: p.id, slug: p.slug, name: p.name, description: p.description ?? '', price: fromCents(p.price_cents), comparePrice: fromCents(p.compare_price_cents),
+      id: p.id, slug: p.slug, name: p.name, description: p.description ?? '', price: fromCents(p.price_cents), comparePrice: fromCents(p.compare_price_cents), cardPrice: fromCents(p.card_price_cents),
       quantity: String(p.quantity), access: p.access, badge: p.badge ?? '', sortOrder: String(p.sort_order), capacity: p.capacity === null ? '' : String(p.capacity),
       salesEndAt: toLocalInput(p.sales_end_at), isActive: p.is_active,
     });
@@ -95,6 +96,8 @@ function ProductsPanel({ password }: { password: string }) {
     if (!Number.isFinite(price) || price <= 0) return notify(false, 'Preço inválido.');
     const comparePrice = form.comparePrice.trim() ? toCents(form.comparePrice) : null;
     if (comparePrice !== null && !Number.isFinite(comparePrice)) return notify(false, 'Preço "de" inválido.');
+    const cardPrice = form.cardPrice.trim() ? toCents(form.cardPrice) : null;
+    if (cardPrice !== null && !Number.isFinite(cardPrice)) return notify(false, 'Preço no cartão inválido.');
 
     const payload = {
       id: form.id,
@@ -103,6 +106,7 @@ function ProductsPanel({ password }: { password: string }) {
       description: form.description,
       price_cents: price,
       compare_price_cents: comparePrice,
+      card_price_cents: cardPrice,
       quantity: Number(form.quantity),
       access: form.access,
       badge: form.badge,
@@ -167,6 +171,7 @@ function ProductsPanel({ password }: { password: string }) {
             <Field label="Descrição" className="col-span-2 md:col-span-4"><input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Entrada na Rocket Gala (18/12) com jantar" className="input-gala" /></Field>
             <Field label="Preço (R$)"><input value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} required placeholder="89,90" className="input-gala" /></Field>
             <Field label='Preço "de" (R$, opcional)'><input value={form.comparePrice} onChange={(e) => setForm({ ...form, comparePrice: e.target.value })} placeholder="119,80" className="input-gala" /></Field>
+            <Field label="Preço no cartão (R$, vazio = só Pix)"><input value={form.cardPrice} onChange={(e) => setForm({ ...form, cardPrice: e.target.value })} placeholder="94,90" className="input-gala" /></Field>
             <Field label="Ingressos por compra"><input type="number" min={1} value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} className="input-gala" /></Field>
             <Field label="Acesso">
               <Select value={form.access} onValueChange={(v) => setForm({ ...form, access: v as TicketAccess })}>
@@ -203,6 +208,7 @@ function ProductsPanel({ password }: { password: string }) {
             <div>
               <span className="font-display text-base text-[#C9A45C] block">{formatPrice(p.price_cents)}</span>
               {p.compare_price_cents && <span className="text-[9px] text-[#7A6F66] line-through">{formatPrice(p.compare_price_cents)}</span>}
+              <span className="block text-[9px] text-[#B8ADA0]">{p.card_price_cents ? `${formatPrice(p.card_price_cents)} no cartão` : 'só Pix'}</span>
             </div>
             <div className="text-[11px]">
               <span className="block">{p.sold} vendidos{p.reserved ? ` · ${p.reserved} em Pix` : ''}</span>

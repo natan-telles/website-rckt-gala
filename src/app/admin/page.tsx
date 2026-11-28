@@ -5,7 +5,7 @@ import { AlertCircle, CheckCircle2, ChevronDown, Download, FileDown, Gift, Mail,
 import { AdminShell } from '@/components/AdminShell';
 import { adminFetch } from '@/lib/admin-session';
 import { formatPrice } from '@/lib/payments/format';
-import { ACCESS_LABELS } from '@/lib/event';
+import { ACCESS_LABELS, PAYMENT_METHOD_LABELS } from '@/lib/event';
 import { TICKET_KINDS } from '@/lib/tickets/kinds';
 import type { AdminOrder } from '@/app/api/admin/orders/route';
 import type { OrderStatus, TicketAccess, Ticket } from '@/types/database';
@@ -188,10 +188,10 @@ function OrdersPanel({ password }: { password: string }) {
 
   const exportOrders = () => {
     const rows = [
-      ['Data', 'Status', 'Tipo', 'Comprador', 'WhatsApp', 'E-mail', 'Idade', 'Instagram', 'Ingresso', 'Acesso', 'Qtd', 'Valor', 'Pago em', 'Códigos', 'Convidados', 'Origem', 'Obs'],
+      ['Data', 'Status', 'Tipo', 'Comprador', 'WhatsApp', 'E-mail', 'Idade', 'Instagram', 'Ingresso', 'Acesso', 'Qtd', 'Pagamento', 'Valor', 'Pago em', 'Códigos', 'Convidados', 'Origem', 'Obs'],
       ...orders.map((o) => [
         formatDate(o.created_at), STATUS_LABELS[o.status].label, TICKET_KINDS[o.kind].short, o.buyer_name, formatPhone(o.buyer_phone), o.buyer_email ?? '', o.age ?? '', o.instagram ?? '',
-        o.product_name ?? '', ACCESS_LABELS[o.access].short, o.quantity, (o.paid_amount_cents ?? o.amount_cents) / 100, formatDate(o.paid_at),
+        o.product_name ?? '', ACCESS_LABELS[o.access].short, o.quantity, PAYMENT_METHOD_LABELS[o.payment_method ?? 'pix'].label, (o.paid_amount_cents ?? o.amount_cents) / 100, formatDate(o.paid_at),
         o.tickets.map((t) => t.ticket_code).join(' '), o.attendee_names.join(' | '), o.source, o.notes ?? '',
       ]),
     ];
@@ -349,7 +349,7 @@ function OrdersPanel({ password }: { password: string }) {
                 </div>
                 <div className="hidden md:block">
                   <span className="font-display text-sm text-[#C9A45C] block">{order.kind === 'paid' ? formatPrice(order.paid_amount_cents ?? order.amount_cents) : TICKET_KINDS[order.kind].short}</span>
-                  <span className="text-[9px] text-[#7A6F66] block">{formatDate(order.created_at)}</span>
+                  <span className="text-[9px] text-[#7A6F66] block">{formatDate(order.created_at)}{order.kind === 'paid' ? ` · ${PAYMENT_METHOD_LABELS[order.payment_method ?? 'pix'].short}` : ''}</span>
                 </div>
                 <div className="hidden md:block">
                   <span className={`inline-block border px-2 py-0.5 font-label text-[7px] ${st.color}`}>{st.label}</span>
@@ -366,6 +366,7 @@ function OrdersPanel({ password }: { password: string }) {
                     <Info label="Pedido" value={order.id.slice(0, 8)} />
                     <Info label="Criado" value={formatDate(order.created_at)} />
                     <Info label="Pago em" value={formatDate(order.paid_at)} />
+                    <Info label="Pagamento" value={`${PAYMENT_METHOD_LABELS[order.payment_method ?? 'pix'].label}${order.capture_method && order.capture_method !== 'pix' ? ` · ${order.capture_method}` : ''}`} />
                     <Info label="Gateway" value={`${order.provider ?? '—'}${order.transaction_id ? ` · ${order.transaction_id.slice(0, 18)}` : ''}`} />
                     <Info label="Origem" value={order.source} />
                     <Info label="Idade" value={order.age ? String(order.age) : '—'} />

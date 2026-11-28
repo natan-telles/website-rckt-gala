@@ -44,6 +44,8 @@ CREATE TABLE IF NOT EXISTS rckt_gala.ticket_products (
     badge TEXT,
     -- Preço "de" (somatório separado) para mostrar a economia
     compare_price_cents INTEGER CHECK (compare_price_cents IS NULL OR compare_price_cents > 0),
+    -- Preço no cartão (taxa do gateway embutida). NULL = este ingresso não aceita cartão
+    card_price_cents INTEGER CHECK (card_price_cents IS NULL OR card_price_cents > 0),
     sort_order INTEGER NOT NULL DEFAULT 0,
     is_active BOOLEAN NOT NULL DEFAULT true,
     -- NULL = sem limite. Conta INGRESSOS (quantity × pedidos), não pedidos.
@@ -74,6 +76,7 @@ CREATE TABLE IF NOT EXISTS rckt_gala.orders (
     kind TEXT NOT NULL DEFAULT 'paid' CHECK (kind IN ('paid', 'courtesy', 'volunteer')),
     -- Pagamento
     amount_cents INTEGER NOT NULL DEFAULT 0 CHECK (amount_cents >= 0),
+    payment_method TEXT NOT NULL DEFAULT 'pix' CHECK (payment_method IN ('pix', 'card')),
     status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'paid', 'expired', 'cancelled', 'duplicate')),
     reserved_until TIMESTAMP WITH TIME ZONE,
     provider TEXT,                     -- mercadopago | infinitepay | manual | admin
@@ -183,7 +186,8 @@ CREATE OR REPLACE FUNCTION rckt_gala.create_order(
     p_provider TEXT DEFAULT 'mercadopago',
     p_reservation_minutes INTEGER DEFAULT 30,
     p_age INTEGER DEFAULT NULL,
-    p_instagram TEXT DEFAULT NULL
+    p_instagram TEXT DEFAULT NULL,
+    p_payment_method TEXT DEFAULT 'pix'
 )
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -196,7 +200,8 @@ DECLARE
     v_phone TEXT := nullif(regexp_replace(coalesce(p_buyer_phone, ''), '\D', '', 'g'), '');
     v_email TEXT := nullif(lower(trim(coalesce(p_buyer_email, ''))), '');
     v_names TEXT[];
-    v_name TEXT;
+    v_method TEXT := CASE WHEN p_payment_method = 'card' THEN 'card' ELSE 'pix' END;
+    v_amount INTEGER;
 BEGIN
     -- Serializa as reservas para nunca vender acima da capacidade
     PERFORM pg_advisory_xact_lock(hashtext('create_order'));
@@ -213,9 +218,19 @@ BEGIN
         RETURN jsonb_build_object('success', false, 'error', 'sales_closed');
     END IF;
 
+    -- Preço depende da forma de pagamento: Pix = tabela; cartão = preço com a taxa embutida
+    IF v_method = 'card' THEN
+        IF v_product.card_price_cents IS NULL THEN
+            RETURN jsonb_build_object('success', false, 'error', 'card_unavailable');
+        END IF;
+        v_amount := v_product.card_price_cents;
+    ELSE
+        v_amount := v_product.price_cents;
+    END IF;
+
     -- Nomes de quem entra: limpa vazios; exige exatamente `quantity` nomes
     SELECT array_agg(trim(n)) INTO v_names
-    FROM unnest(coalesce(p_attendee_names, '{}')) AS n
+    FROM unnest(coalesce(p_attendee_names, '{{}}')) AS n
     WHERE trim(coalesce(n, '')) <> '';
     IF v_names IS NULL OR array_length(v_names, 1) IS NULL THEN
         v_names := ARRAY[trim(p_buyer_name)];
@@ -229,7 +244,7 @@ BEGIN
     WHERE status = 'pending' AND reserved_until IS NOT NULL AND reserved_until <= now();
 
     -- Reaproveita pedido pendente válido do mesmo comprador para o mesmo produto
-    SELECT id, amount_cents, reserved_until, checkout_url, pix_code, provider_ref
+    SELECT id, amount_cents, reserved_until, checkout_url, pix_code, provider_ref, payment_method
     INTO v_order
     FROM rckt_gala.orders
     WHERE status = 'pending' AND product_id = p_product_id AND buyer_email = v_email
@@ -238,10 +253,31 @@ BEGIN
     LIMIT 1;
 
     IF FOUND THEN
+        -- Trocou de Pix para cartão (ou vice-versa): mantém a reserva, mas gera uma cobrança nova
+        IF v_order.payment_method <> v_method THEN
+            UPDATE rckt_gala.orders
+            SET payment_method = v_method, amount_cents = v_amount,
+                pix_code = NULL, checkout_url = NULL, provider_ref = NULL, attendee_names = v_names
+            WHERE id = v_order.id
+            RETURNING id, amount_cents, reserved_until INTO v_order;
+
+            RETURN jsonb_build_object(
+                'success', true, 'reused', false,
+                'order_id', v_order.id,
+                'amount_cents', v_order.amount_cents,
+                'payment_method', v_method,
+                'reserved_until', v_order.reserved_until,
+                'checkout_url', null, 'pix_code', null, 'provider_ref', null,
+                'product_name', v_product.name,
+                'quantity', v_product.quantity
+            );
+        END IF;
+
         RETURN jsonb_build_object(
             'success', true, 'reused', true,
             'order_id', v_order.id,
             'amount_cents', v_order.amount_cents,
+            'payment_method', v_order.payment_method,
             'reserved_until', v_order.reserved_until,
             'checkout_url', v_order.checkout_url,
             'pix_code', v_order.pix_code,
@@ -258,11 +294,11 @@ BEGIN
 
     INSERT INTO rckt_gala.orders (
         product_id, buyer_name, buyer_phone, buyer_email, age, instagram, source,
-        attendee_names, quantity, access, kind, amount_cents, status, reserved_until, provider
+        attendee_names, quantity, access, kind, amount_cents, payment_method, status, reserved_until, provider
     ) VALUES (
         v_product.id, trim(p_buyer_name), v_phone, v_email, p_age, nullif(trim(coalesce(p_instagram, '')), ''),
         coalesce(nullif(trim(p_source), ''), 'direct'),
-        v_names, v_product.quantity, v_product.access, 'paid', v_product.price_cents, 'pending',
+        v_names, v_product.quantity, v_product.access, 'paid', v_amount, v_method, 'pending',
         now() + make_interval(mins => p_reservation_minutes), p_provider
     )
     RETURNING id, amount_cents, reserved_until INTO v_order;
@@ -271,6 +307,7 @@ BEGIN
         'success', true, 'reused', false,
         'order_id', v_order.id,
         'amount_cents', v_order.amount_cents,
+        'payment_method', v_method,
         'reserved_until', v_order.reserved_until,
         'checkout_url', null, 'pix_code', null, 'provider_ref', null,
         'product_name', v_product.name,
@@ -503,12 +540,12 @@ GRANT EXECUTE ON FUNCTION rckt_gala.check_in_ticket(TEXT, TEXT) TO service_role;
 -- 12. PRODUTOS DO BRIEFING (Rocket Gala 26')
 --     Rode uma vez. Depois edite preços/selos pelo painel /admin/products.
 -- ------------------------------------------------------------------------------
-INSERT INTO rckt_gala.ticket_products (slug, name, description, price_cents, quantity, access, badge, compare_price_cents, sort_order)
+INSERT INTO rckt_gala.ticket_products (slug, name, description, price_cents, card_price_cents, quantity, access, badge, compare_price_cents, sort_order)
 VALUES
-  ('gala',    'Rocket Gala',                 'Entrada na Rocket Gala (18/12) com jantar',            8990,  1, 'gala', NULL,                   NULL,  1),
-  ('combo',   'Combo Rocket Gala + Rocket Day', 'Jantar de gala (18/12) + tarde de jogos com lanche e jantar (05/12)',           10000, 1, 'both', 'MAIS VANTAJOSO',       11980, 2),
-  ('day',     'Rocket Day',                  'Tarde de jogos, comunhão e louvor (05/12, 14h às 23h) · café da tarde e jantar inclusos',                     2990,  1, 'day',  NULL,                   NULL,  3),
-  ('gala_x3', 'Promoção 3 ingressos Rocket Gala', '3 entradas na Rocket Gala (18/12) com jantar',   22500, 3, 'gala', 'VENHA COM A GALERA',   26970, 4)
+  ('gala',    'Rocket Gala',                 'Entrada na Rocket Gala (18/12) com jantar',            8990,  9490,  1, 'gala', NULL,                   NULL,  1),
+  ('combo',   'Combo Rocket Gala + Rocket Day', 'Jantar de gala (18/12) + tarde de jogos com lanche e jantar (05/12)',           10000, 10590, 1, 'both', 'MAIS VANTAJOSO',       11980, 2),
+  ('day',     'Rocket Day',                  'Tarde de jogos, comunhão e louvor (05/12, 14h às 23h) · café da tarde e jantar inclusos',                     2990,  3190,  1, 'day',  NULL,                   NULL,  3),
+  ('gala_x3', 'Promoção 3 ingressos Rocket Gala', '3 entradas na Rocket Gala (18/12) com jantar',   22500, 23690, 3, 'gala', 'VENHA COM A GALERA',   26970, 4)
 ON CONFLICT (slug) DO NOTHING;
 
 -- ------------------------------------------------------------------------------

@@ -8,6 +8,7 @@ export type OrderStatus = 'pending' | 'paid' | 'expired' | 'cancelled' | 'duplic
 export type TicketStatus = 'issued' | 'cancelled';
 /** Evento sendo validado na portaria */
 export type EventKey = 'gala' | 'day';
+export type PaymentMethod = 'pix' | 'card';
 
 export interface TicketProduct {
   id: string;
@@ -21,6 +22,8 @@ export interface TicketProduct {
   access: TicketAccess;
   badge: string | null;
   compare_price_cents: number | null;
+  /** Preço no cartão (taxa embutida). null = não aceita cartão */
+  card_price_cents: number | null;
   sort_order: number;
   is_active: boolean;
   capacity: number | null;
@@ -42,6 +45,7 @@ export interface Order {
   access: TicketAccess;
   kind: TicketKind;
   amount_cents: number;
+  payment_method: PaymentMethod;
   status: OrderStatus;
   reserved_until: string | null;
   provider: string | null;
@@ -88,6 +92,7 @@ export interface PublicProduct {
   access: TicketAccess;
   badge: string | null;
   compare_price_cents: number | null;
+  card_price_cents: number | null;
   available: boolean;
 }
 
@@ -100,4 +105,5 @@ export interface CheckoutInput {
   age?: number | null;
   instagram?: string | null;
   source?: string;
+  paymentMethod?: PaymentMethod;
 }

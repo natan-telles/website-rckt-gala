@@ -4,8 +4,8 @@ import { getPaymentProvider, isSupabaseConfigured } from '@/lib/payments';
 import { getWebhookUrl, isUuid } from '@/lib/payments/service';
 import { getAppUrl } from '@/lib/app-url';
 import { FALLBACK_PRODUCTS } from '@/lib/products';
-import { MAX_AGE, MIN_AGE, RESERVATION_MINUTES } from '@/lib/event';
-import type { CheckoutInput, PublicTicket, TicketAccess } from '@/types/database';
+import { CARD_MAX_INSTALLMENTS, MAX_AGE, MIN_AGE, RESERVATION_MINUTES } from '@/lib/event';
+import type { CheckoutInput, PublicTicket, TicketAccess, PaymentMethod } from '@/types/database';
 
 interface CreateOrderResult {
   success: boolean;
@@ -39,6 +39,7 @@ const CREATE_ERRORS: Record<string, { status: number; message: string }> = {
   product_unavailable: { status: 409, message: 'Este ingresso não está mais à venda.' },
   sales_closed: { status: 409, message: 'As vendas deste ingresso foram encerradas.' },
   sold_out: { status: 409, message: 'Ingressos esgotados. Vagas de Pix não pagos voltam em até 30 minutos.' },
+  card_unavailable: { status: 400, message: 'Este ingresso não aceita cartão. Pague via Pix.' },
   attendee_names_required: { status: 400, message: 'Informe o nome de cada convidado.' },
 };
 
@@ -144,7 +145,8 @@ function validate(body: CheckoutInput) {
       return MIN_AGE ? `O evento é para quem tem ${MIN_AGE} anos ou mais.` : 'Idade inválida.';
     }
   }
-  return { buyerName, phone, email, attendeeNames };
+  const paymentMethod: PaymentMethod = body.paymentMethod === 'card' ? 'card' : 'pix';
+  return { buyerName, phone, email, attendeeNames, paymentMethod };
 }
 
 // Cria o pedido (reserva por 30 min) e gera o Pix no gateway
@@ -165,12 +167,13 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ success: false, error: 'Informe o nome de cada convidado.' }, { status: 400 });
       }
       const expiresAt = new Date(Date.now() + RESERVATION_MINUTES * 60_000).toISOString();
+      const amountCents = parsed.paymentMethod === 'card' ? (product.card_price_cents ?? product.price_cents) : product.price_cents;
       return NextResponse.json({
         success: true,
         simulated: true,
         data: {
           orderId: crypto.randomUUID(),
-          amountCents: product.price_cents,
+          amountCents,
           pix: { orderId: 'simulado', code: '00020126SIMULADO-SEM-SUPABASE-CONFIGURADO5204000053039865802BR', paymentId: null, expiresAt },
         },
       });
@@ -190,6 +193,7 @@ export async function POST(req: NextRequest) {
       p_reservation_minutes: RESERVATION_MINUTES,
       p_age: body.age ? Number(body.age) : null,
       p_instagram: body.instagram?.trim() || null,
+      p_payment_method: parsed.paymentMethod,
     });
 
     if (error) {
@@ -227,6 +231,8 @@ export async function POST(req: NextRequest) {
       const checkout = await provider.createCheckout({
         orderId: order.order_id,
         amountCents: order.amount_cents,
+        paymentMethod: parsed.paymentMethod,
+        maxInstallments: CARD_MAX_INSTALLMENTS,
         description: `${order.product_name} · Rocket Gala 26'`,
         expiresInMinutes: RESERVATION_MINUTES,
         customer: { name: parsed.buyerName, email: parsed.email, phone: parsed.phone },

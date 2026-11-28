@@ -1,20 +1,14 @@
-"use client";
+'use client';
 
-import React, { useState } from "react";
-import Link from "next/link";
-import { Search, Loader2, ArrowRight, CheckCircle2, Clock } from "lucide-react";
-import type { LookupOrder } from "@/app/api/orders/lookup/route";
-import { formatPrice } from "@/lib/payments/format";
-import { ACCESS_LABELS } from "@/lib/event";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "./ui/dialog";
-import { Button } from "./ui/button";
-import { Input } from "./ui/input";
+import React, { useState } from 'react';
+import Link from 'next/link';
+import { Search, Loader2, ArrowRight, CheckCircle2, Clock } from 'lucide-react';
+import type { LookupOrder } from '@/app/api/orders/lookup/route';
+import { formatPrice } from '@/lib/payments/format';
+import { ACCESS_LABELS } from '@/lib/event';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from './ui/dialog';
+import { Button } from './ui/button';
+import { Input } from './ui/input';
 
 interface FindOrderModalProps {
   isOpen: boolean;
@@ -23,7 +17,7 @@ interface FindOrderModalProps {
 
 // "Meus ingressos": consulta por e-mail ou WhatsApp e lista os pedidos
 export function FindOrderModal({ isOpen, onClose }: FindOrderModalProps) {
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [orders, setOrders] = useState<LookupOrder[] | null>(null);
@@ -33,19 +27,15 @@ export function FindOrderModal({ isOpen, onClose }: FindOrderModalProps) {
     const value = e.target.value;
     if (/[a-zA-Z@]/.test(value)) {
       const wasPhone = !/[a-zA-Z@]/.test(query) && /\d/.test(query);
-      setQuery(wasPhone ? value.replace(/[()\s-]/g, "") : value);
+      setQuery(wasPhone ? value.replace(/[()\s-]/g, '') : value);
       return;
     }
-    let digits = value.replace(/\D/g, "");
+    let digits = value.replace(/\D/g, '');
     if (digits.length > 11) digits = digits.slice(0, 11);
-    if (digits.length > 6)
-      setQuery(
-        `(${digits.slice(0, 2)}) ${digits.slice(2, 7)}-${digits.slice(7)}`,
-      );
-    else if (digits.length > 2)
-      setQuery(`(${digits.slice(0, 2)}) ${digits.slice(2)}`);
+    if (digits.length > 6) setQuery(`(${digits.slice(0, 2)}) ${digits.slice(2, 7)}-${digits.slice(7)}`);
+    else if (digits.length > 2) setQuery(`(${digits.slice(0, 2)}) ${digits.slice(2)}`);
     else if (digits.length > 0) setQuery(`(${digits}`);
-    else setQuery("");
+    else setQuery('');
   };
 
   const handleSearch = async (e: React.FormEvent) => {
@@ -55,19 +45,12 @@ export function FindOrderModal({ isOpen, onClose }: FindOrderModalProps) {
     setError(null);
     setOrders(null);
     try {
-      const res = await fetch(
-        `/api/orders/lookup?q=${encodeURIComponent(query.trim())}`,
-      );
+      const res = await fetch(`/api/orders/lookup?q=${encodeURIComponent(query.trim())}`);
       const json = await res.json();
-      if (!res.ok || !json.success)
-        throw new Error(json.error || "Nenhuma compra encontrada.");
+      if (!res.ok || !json.success) throw new Error(json.error || 'Nenhuma compra encontrada.');
       setOrders(json.data as LookupOrder[]);
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Erro ao consultar. Tente novamente.",
-      );
+      setError(err instanceof Error ? err.message : 'Erro ao consultar. Tente novamente.');
     } finally {
       setLoading(false);
     }
@@ -77,38 +60,18 @@ export function FindOrderModal({ isOpen, onClose }: FindOrderModalProps) {
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-md p-6">
         <DialogHeader className="mb-4">
-          <span className="font-label text-[8px] text-[#C9A45C] block">
-            Rocket Gala 26&apos;
-          </span>
+          <span className="font-label text-[8px] text-[#C9A45C] block">Rocket Gala 26&apos;</span>
           <DialogTitle>Meus ingressos</DialogTitle>
-          <DialogDescription className="leading-relaxed">
-            Informe o e-mail ou o WhatsApp usado na compra.
-          </DialogDescription>
+          <DialogDescription className="leading-relaxed">Informe o e-mail ou o WhatsApp usado na compra.</DialogDescription>
         </DialogHeader>
 
-        {error && (
-          <div className="mb-4 p-3 bg-[#3D0A10]/60 border border-[#B3121F]/60 text-xs">
-            {error}
-          </div>
-        )}
+        {error && <div className="mb-4 p-3 bg-[#3D0A10]/60 border border-[#B3121F]/60 text-xs">{error}</div>}
 
         <form onSubmit={handleSearch} className="space-y-3 text-xs">
-          <Input
-            type="text"
-            required
-            value={query}
-            onChange={handleQueryChange}
-            placeholder="seu@email.com ou (12) 99999-9999"
-            autoFocus
-          />
-          <Button
-            type="submit"
-            variant="gold"
-            disabled={loading}
-            className="w-full gap-2"
-          >
+          <Input type="text" required value={query} onChange={handleQueryChange} placeholder="seu@email.com ou (12) 99999-9999" autoFocus />
+          <Button type="submit" variant="gold" disabled={loading} className="w-full gap-2">
             {loading ? <Loader2 className="animate-spin" /> : <Search />}
-            <span>{loading ? "Buscando..." : "Consultar"}</span>
+            <span>{loading ? 'Buscando...' : 'Consultar'}</span>
           </Button>
         </form>
 
@@ -122,32 +85,23 @@ export function FindOrderModal({ isOpen, onClose }: FindOrderModalProps) {
               >
                 <div className="flex items-start justify-between gap-3">
                   <div>
-                    <span className="font-display text-sm block leading-tight">
-                      {order.productName}
-                    </span>
+                    <span className="font-display text-sm block leading-tight">{order.productName}</span>
                     <span className="font-label text-[8px] text-[#B8ADA0] block mt-1">
-                      {ACCESS_LABELS[order.access].events} · {order.quantity}{" "}
-                      {order.quantity > 1 ? "ingressos" : "ingresso"} ·{" "}
-                      {formatPrice(order.amountCents)}
+                      {ACCESS_LABELS[order.access].events} · {order.quantity} {order.quantity > 1 ? 'ingressos' : 'ingresso'} · {formatPrice(order.amountCents)}
                     </span>
                   </div>
                   <ArrowRight className="w-4 h-4 text-[#C9A45C] shrink-0 mt-1" />
                 </div>
                 <div className="mt-3 flex items-center gap-2 text-[10px]">
-                  {order.status === "paid" ? (
+                  {order.status === 'paid' ? (
                     <>
                       <CheckCircle2 className="w-3.5 h-3.5 text-[#C9A45C]" />
-                      <span className="text-[#F3ECE2]">
-                        Pago ·{" "}
-                        {order.tickets.map((t) => t.ticket_code).join(", ")}
-                      </span>
+                      <span className="text-[#F3ECE2]">Pago · {order.tickets.map((t) => t.ticket_code).join(', ')}</span>
                     </>
                   ) : (
                     <>
                       <Clock className="w-3.5 h-3.5 text-[#B3121F]" />
-                      <span className="text-[#B8ADA0]">
-                        Aguardando Pix · toque para pagar
-                      </span>
+                      <span className="text-[#B8ADA0]">Aguardando Pix · toque para pagar</span>
                     </>
                   )}
                 </div>
