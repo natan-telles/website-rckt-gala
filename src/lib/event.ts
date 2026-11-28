@@ -28,7 +28,7 @@ export const GALA = {
   weekday: 'SEXTA-FEIRA',
   timeLabel: '19H30',
   venue: 'Lagoinha SJC',
-  address: 'Endereço a confirmar',
+  address: 'Av. Gen. Motors, 1159 - Ronda',
   city: 'São José dos Campos - SP',
   dressCode: 'GALA',
   includes: 'Jantar incluso',

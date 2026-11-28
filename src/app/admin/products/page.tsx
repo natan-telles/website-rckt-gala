@@ -9,6 +9,8 @@ import { ACCESS_LABELS } from '@/lib/event';
 import type { AdminProduct } from '@/app/api/admin/products/route';
 import type { TicketAccess } from '@/types/database';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
 
 interface FormState {
   id?: string;
@@ -143,26 +145,26 @@ function ProductsPanel({ password }: { password: string }) {
       )}
       {error && <div className="p-4 border border-red-500/50 bg-red-950/30 text-xs text-red-200">{error}</div>}
 
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <p className="text-xs text-[#B8ADA0] max-w-xl leading-relaxed">
           Cada linha é um botão &ldquo;Comprar&rdquo; no site. <strong className="text-[#F3ECE2]">Limite</strong> vazio = sem limite; <strong className="text-[#F3ECE2]">data limite</strong> vazia = vende até o evento. Use os dois para criar lotes.
         </p>
-        <button onClick={() => setForm({ ...EMPTY, sortOrder: String((products.at(-1)?.sort_order ?? 0) + 1) })} className="btn-gold px-4 py-2.5 text-[9px] flex items-center gap-2 shrink-0">
-          <Plus className="w-3.5 h-3.5" /> Novo tipo
-        </button>
+        <Button variant="gold" size="sm" onClick={() => setForm({ ...EMPTY, sortOrder: String((products.at(-1)?.sort_order ?? 0) + 1) })} className="gap-2 shrink-0">
+          <Plus className="size-3.5" /> Novo tipo
+        </Button>
       </div>
 
       {form && (
-        <form onSubmit={save} className="bg-[#160F10] border border-[#C9A45C]/50 p-5 space-y-4 text-xs">
+        <form onSubmit={save} className="gala-frame bg-[#160F10] p-5 space-y-4 text-xs">
           <div className="flex items-center justify-between">
             <span className="font-label text-[8px] text-[#C9A45C]">{form.id ? 'Editar ingresso' : 'Novo ingresso'}</span>
             <button type="button" onClick={() => setForm(null)} className="text-[#B8ADA0] hover:text-[#F3ECE2]"><X className="w-4 h-4" /></button>
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-            <Field label="Nome (aparece no site)" className="md:col-span-2"><input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required className="input-gala" /></Field>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <Field label="Nome (aparece no site)" className="col-span-2"><input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required className="input-gala" /></Field>
             <Field label="Código (slug)"><input value={form.slug} onChange={(e) => setForm({ ...form, slug: e.target.value })} required placeholder="ex.: gala_lote2" className="input-gala" /></Field>
             <Field label="Ordem"><input type="number" value={form.sortOrder} onChange={(e) => setForm({ ...form, sortOrder: e.target.value })} className="input-gala" /></Field>
-            <Field label="Descrição" className="md:col-span-4"><input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Entrada na Rocket Gala (18/12) com jantar" className="input-gala" /></Field>
+            <Field label="Descrição" className="col-span-2 md:col-span-4"><input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} placeholder="Entrada na Rocket Gala (18/12) com jantar" className="input-gala" /></Field>
             <Field label="Preço (R$)"><input value={form.price} onChange={(e) => setForm({ ...form, price: e.target.value })} required placeholder="89,90" className="input-gala" /></Field>
             <Field label='Preço "de" (R$, opcional)'><input value={form.comparePrice} onChange={(e) => setForm({ ...form, comparePrice: e.target.value })} placeholder="119,80" className="input-gala" /></Field>
             <Field label="Ingressos por compra"><input type="number" min={1} value={form.quantity} onChange={(e) => setForm({ ...form, quantity: e.target.value })} className="input-gala" /></Field>
@@ -183,18 +185,18 @@ function ProductsPanel({ password }: { password: string }) {
               <label className="flex items-center gap-2 h-full text-[11px] cursor-pointer"><input type="checkbox" checked={form.isActive} onChange={(e) => setForm({ ...form, isActive: e.target.checked })} /> À venda no site</label>
             </Field>
           </div>
-          <button type="submit" disabled={saving} className="btn-gold px-6 py-3 text-[9px] flex items-center gap-2"><Save className="w-3.5 h-3.5" /> {saving ? 'Salvando...' : 'Salvar'}</button>
+          <Button type="submit" variant="gold" disabled={saving} className="gap-2 w-full sm:w-auto"><Save className="size-3.5" /> {saving ? 'Salvando...' : 'Salvar'}</Button>
         </form>
       )}
 
       <div className="space-y-2">
         {products.map((p) => (
-          <article key={p.id} className={`bg-[#160F10] border p-4 grid grid-cols-1 md:grid-cols-[2fr_1fr_1fr_1fr_auto] gap-3 items-center ${p.is_active ? 'border-[#2A1A1C]' : 'border-[#2A1A1C] opacity-60'}`}>
-            <div>
+          <article key={p.id} className={`gala-frame--thin bg-[#160F10] p-4 grid grid-cols-2 md:grid-cols-[2fr_1fr_1fr_1fr_auto] gap-3 items-center ${p.is_active ? '' : 'opacity-60'}`}>
+            <div className="col-span-2 md:col-span-1">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="font-display text-sm normal-case tracking-normal">{p.name}</span>
-                {p.badge && <span className="bg-[#C9A45C] text-[#0E0B0C] font-label text-[7px] px-2 py-0.5">{p.badge}</span>}
-                <span className={`font-label text-[7px] px-2 py-0.5 border ${p.available ? 'border-emerald-500/40 text-emerald-300' : 'border-red-500/40 text-red-300'}`}>{p.available ? 'à venda' : p.is_active ? 'esgotado/encerrado' : 'pausado'}</span>
+                {p.badge && <Badge variant="gold" className="text-[7px] px-2 py-0.5">{p.badge}</Badge>}
+                <Badge variant="outline" className={`text-[7px] px-2 py-0.5 ${p.available ? 'border-emerald-500/40 text-emerald-300' : 'border-red-500/40 text-red-300'}`}>{p.available ? 'à venda' : p.is_active ? 'esgotado/encerrado' : 'pausado'}</Badge>
               </div>
               <span className="text-[10px] text-[#B8ADA0] block mt-1">{p.description} · {ACCESS_LABELS[p.access].events} · {p.quantity} {p.quantity > 1 ? 'pessoas' : 'pessoa'} · slug {p.slug}</span>
             </div>
@@ -210,10 +212,10 @@ function ProductsPanel({ password }: { password: string }) {
               <span className="font-label text-[7px] text-[#7A6F66] block">Receita</span>
               <span>{formatPrice(p.revenue_cents)}</span>
             </div>
-            <div className="flex items-center gap-2 justify-self-end">
-              <button onClick={() => edit(p)} className="btn-gold-outline px-3 py-2 text-[8px]">Editar</button>
-              <button onClick={() => void toggleActive(p)} className="px-3 py-2 text-[8px] font-label border border-[#2A1A1C] text-[#B8ADA0] hover:border-[#C9A45C]">{p.is_active ? 'Pausar' : 'Ativar'}</button>
-              <button onClick={() => void remove(p)} className="p-2 border border-[#2A1A1C] text-[#7A6F66] hover:text-red-300 hover:border-red-500/40" title="Excluir"><Trash2 className="w-3.5 h-3.5" /></button>
+            <div className="col-span-2 md:col-span-1 flex items-center gap-2 md:justify-self-end">
+              <Button variant="outline" size="sm" onClick={() => edit(p)} className="flex-1 md:flex-none">Editar</Button>
+              <Button variant="ghost" size="sm" onClick={() => void toggleActive(p)} className="flex-1 md:flex-none border border-[#2A1A1C] hover:border-[#C9A45C]">{p.is_active ? 'Pausar' : 'Ativar'}</Button>
+              <Button variant="ghost" size="icon" onClick={() => void remove(p)} className="border border-[#2A1A1C] text-[#7A6F66] hover:text-red-300 hover:border-red-500/40" title="Excluir" aria-label="Excluir"><Trash2 className="size-3.5" /></Button>
             </div>
           </article>
         ))}

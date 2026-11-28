@@ -64,7 +64,7 @@ function AnalyticsPanel({ password }: { password: string }) {
       </section>
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <section className="bg-[#160F10] border border-[#2A1A1C] p-5">
+        <section className="gala-frame--thin bg-[#160F10] p-5">
           <h2 className="font-label text-[8px] text-[#C9A45C] mb-4">Receita por tipo de ingresso</h2>
           <div className="space-y-3">
             {data.byProduct.map((p) => (
@@ -77,7 +77,7 @@ function AnalyticsPanel({ password }: { password: string }) {
           </div>
         </section>
 
-        <section className="bg-[#160F10] border border-[#2A1A1C] p-5">
+        <section className="gala-frame--thin bg-[#160F10] p-5">
           <h2 className="font-label text-[8px] text-[#C9A45C] mb-4">Pedidos por dia (criados · pagos)</h2>
           <div className="space-y-3">
             {data.byDay.map((d) => (
@@ -91,7 +91,7 @@ function AnalyticsPanel({ password }: { password: string }) {
           </div>
         </section>
 
-        <section className="bg-[#160F10] border border-[#2A1A1C] p-5">
+        <section className="gala-frame--thin bg-[#160F10] p-5">
           <h2 className="font-label text-[8px] text-[#C9A45C] mb-4">Origem (?src= / utm_source)</h2>
           <div className="space-y-3">
             {data.bySource.map((s) => (
@@ -103,7 +103,7 @@ function AnalyticsPanel({ password }: { password: string }) {
           </div>
         </section>
 
-        <section className="bg-[#160F10] border border-[#2A1A1C] p-5">
+        <section className="gala-frame--thin bg-[#160F10] p-5">
           <h2 className="font-label text-[8px] text-[#C9A45C] mb-4">Idade dos compradores (quem informou)</h2>
           <div className="space-y-3">
             {data.ages.map((a) => (

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertCircle, CheckCircle2, ChevronDown, Download, FileDown, Gift, Mail, RefreshCw, Search, Trash2, UserCheck, XCircle } from 'lucide-react';
+import { AlertCircle, CheckCircle2, ChevronDown, Download, FileDown, Gift, Mail, MoreHorizontal, Pencil, RefreshCw, Search, Trash2, UserCheck, XCircle } from 'lucide-react';
 import { AdminShell } from '@/components/AdminShell';
 import { adminFetch } from '@/lib/admin-session';
 import { formatPrice } from '@/lib/payments/format';
@@ -10,6 +10,11 @@ import { TICKET_KINDS } from '@/lib/tickets/kinds';
 import type { AdminOrder } from '@/app/api/admin/orders/route';
 import type { OrderStatus, TicketAccess, Ticket } from '@/types/database';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Badge } from '@/components/ui/badge';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 
 type StatusFilter = 'all' | OrderStatus;
 
@@ -20,6 +25,15 @@ const STATUS_LABELS: Record<OrderStatus, { label: string; color: string }> = {
   cancelled: { label: 'Cancelado', color: 'text-red-300 border-red-500/40 bg-red-950/30' },
   duplicate: { label: 'Duplicado', color: 'text-fuchsia-300 border-fuchsia-500/40 bg-fuchsia-950/30' },
 };
+
+const STATUS_FILTERS: Array<{ value: StatusFilter; label: string }> = [
+  { value: 'all', label: 'Todos' },
+  { value: 'paid', label: 'Pagos' },
+  { value: 'pending', label: 'Aguardando Pix' },
+  { value: 'expired', label: 'Expirados' },
+  { value: 'cancelled', label: 'Cancelados' },
+  { value: 'duplicate', label: 'Duplicados' },
+];
 
 function formatDate(iso: string | null) {
   if (!iso) return '—';
@@ -198,7 +212,7 @@ function OrdersPanel({ password }: { password: string }) {
   return (
     <div className="space-y-6">
       {/* RESUMO */}
-      <section className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-2">
+      <section className="-mx-4 px-4 md:mx-0 md:px-0 flex md:grid md:grid-cols-4 lg:grid-cols-7 gap-2 overflow-x-auto md:overflow-visible snap-x snap-mandatory no-scrollbar">
         {[
           ['Pedidos pagos', String(stats.paidOrders), 'text-emerald-400'],
           ['Receita', formatPrice(stats.revenue), 'text-[#C9A45C]'],
@@ -208,8 +222,8 @@ function OrdersPanel({ password }: { password: string }) {
           ['Cortesias/equipe', String(stats.courtesy), 'text-[#F3ECE2]'],
           ['Pix pendentes', String(stats.pending), 'text-amber-300'],
         ].map(([label, value, color]) => (
-          <div key={label} className="bg-[#160F10] border border-[#2A1A1C] p-3">
-            <span className="font-label text-[7px] text-[#7A6F66] block">{label}</span>
+          <div key={label} className="gala-frame--thin bg-[#160F10] p-3 min-w-[8.5rem] md:min-w-0 snap-start shrink-0 md:shrink">
+            <span className="font-label text-[7px] text-[#7A6F66] block whitespace-nowrap">{label}</span>
             <span className={`font-display text-xl block mt-1 ${color}`}>{value}</span>
           </div>
         ))}
@@ -223,48 +237,89 @@ function OrdersPanel({ password }: { password: string }) {
       )}
 
       {/* AÇÕES */}
-      <section className="flex flex-wrap items-center gap-2">
-        <button onClick={() => setShowCourtesy((v) => !v)} className="btn-gold px-4 py-2.5 text-[9px] flex items-center gap-2">
-          <Gift className="w-3.5 h-3.5" /> Emitir cortesia / voluntário
-        </button>
-        <button onClick={exportOrders} className="btn-gold-outline px-4 py-2.5 text-[9px] flex items-center gap-2">
-          <Download className="w-3.5 h-3.5" /> Exportar pedidos (CSV)
-        </button>
-        <button onClick={() => exportCheckinList('gala')} className="btn-gold-outline px-4 py-2.5 text-[9px] flex items-center gap-2">
-          <FileDown className="w-3.5 h-3.5" /> Lista check-in Gala
-        </button>
-        <button onClick={() => exportCheckinList('day')} className="btn-gold-outline px-4 py-2.5 text-[9px] flex items-center gap-2">
-          <FileDown className="w-3.5 h-3.5" /> Lista check-in Day
-        </button>
-        <button onClick={() => setShowTools((v) => !v)} className="btn-gold-outline px-4 py-2.5 text-[9px] flex items-center gap-2">
-          <Mail className="w-3.5 h-3.5" /> E-mail: teste & cota
-        </button>
-        <button onClick={refresh} className="ml-auto p-2.5 border border-[#2A1A1C] hover:border-[#C9A45C] text-[#B8ADA0]" title="Atualizar">
-          <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-        </button>
+      <section className="flex items-center gap-2">
+        <Button variant="gold" size="sm" onClick={() => setShowCourtesy(true)} className="gap-2">
+          <Gift className="size-3.5" />
+          <span>Emitir cortesia</span>
+          <span className="hidden lg:inline">/ voluntário</span>
+        </Button>
+        <div className="hidden md:flex items-center gap-2">
+          <Button variant="outline" size="sm" onClick={exportOrders} className="gap-2"><Download className="size-3.5" /> Exportar pedidos (CSV)</Button>
+          <Button variant="outline" size="sm" onClick={() => exportCheckinList('gala')} className="gap-2"><FileDown className="size-3.5" /> Lista check-in Gala</Button>
+          <Button variant="outline" size="sm" onClick={() => exportCheckinList('day')} className="gap-2"><FileDown className="size-3.5" /> Lista check-in Day</Button>
+          <Button variant="outline" size="sm" onClick={() => setShowTools(true)} className="gap-2"><Mail className="size-3.5" /> E-mail: teste &amp; cota</Button>
+        </div>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button variant="outline" size="sm" className="md:hidden gap-2" aria-label="Mais ações"><MoreHorizontal className="size-4" /> Mais</Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start">
+            <DropdownMenuLabel>Exportar</DropdownMenuLabel>
+            <DropdownMenuItem onSelect={exportOrders}><Download /> Pedidos (CSV)</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => exportCheckinList('gala')}><FileDown /> Lista check-in Gala</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => exportCheckinList('day')}><FileDown /> Lista check-in Day</DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => setShowTools(true)}><Mail /> E-mail: teste &amp; cota</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+        <Button variant="ghost" size="icon" onClick={refresh} className="ml-auto border border-[#2A1A1C] hover:border-[#C9A45C]" title="Atualizar" aria-label="Atualizar">
+          <RefreshCw className={`size-4 ${loading ? 'animate-spin' : ''}`} />
+        </Button>
       </section>
 
-      {showCourtesy && <CourtesyForm password={password} onDone={(text, ok) => { notify(ok, text); if (ok) void load(); }} />}
-      {showTools && <EmailTools password={password} />}
+      <Dialog open={showCourtesy} onOpenChange={setShowCourtesy}>
+        <DialogContent className="max-w-2xl p-6">
+          <DialogHeader className="mb-4">
+            <span className="font-label text-[8px] text-[#C9A45C]">Sem pagamento</span>
+            <DialogTitle>Emitir cortesia / voluntário</DialogTitle>
+            <DialogDescription>Gera um ingresso válido na portaria sem passar pelo Pix.</DialogDescription>
+          </DialogHeader>
+          <CourtesyForm password={password} onDone={(text, ok) => { notify(ok, text); if (ok) { setShowCourtesy(false); void load(); } }} />
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={showTools} onOpenChange={setShowTools}>
+        <DialogContent className="max-w-lg p-6">
+          <DialogHeader className="mb-4">
+            <DialogTitle>E-mail: teste &amp; cota</DialogTitle>
+            <DialogDescription>Confere a cota do Resend e envia um ingresso de teste.</DialogDescription>
+          </DialogHeader>
+          <EmailTools password={password} />
+        </DialogContent>
+      </Dialog>
 
       {/* FILTROS */}
-      <section className="flex flex-col sm:flex-row gap-2">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 text-[#7A6F66] absolute left-3 top-3" />
-          <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Buscar por nome, e-mail, WhatsApp, código do ingresso ou convidado" className="input-gala pl-10" />
+      <section className="space-y-2">
+        <div className="flex gap-2">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-[#7A6F66] absolute left-3 top-3 pointer-events-none" />
+            <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Nome, e-mail, WhatsApp, código ou convidado" className="pl-10" />
+          </div>
+          <div className="hidden sm:block sm:w-56">
+            <Select value={status} onValueChange={(v) => setStatus(v as StatusFilter)}>
+              <SelectTrigger aria-label="Filtrar por status"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {STATUS_FILTERS.map((f) => <SelectItem key={f.value} value={f.value}>{f.label}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
         </div>
-        <div className="sm:w-56">
-        <Select value={status} onValueChange={(v) => setStatus(v as StatusFilter)}>
-          <SelectTrigger aria-label="Filtrar por status"><SelectValue /></SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">Todos os status</SelectItem>
-            <SelectItem value="paid">Pagos</SelectItem>
-            <SelectItem value="pending">Aguardando Pix</SelectItem>
-            <SelectItem value="expired">Expirados</SelectItem>
-            <SelectItem value="cancelled">Cancelados</SelectItem>
-            <SelectItem value="duplicate">Duplicados</SelectItem>
-          </SelectContent>
-        </Select>
+        {/* No celular: chips deslizantes em vez do select */}
+        <div className="sm:hidden -mx-4 px-4 flex gap-1.5 overflow-x-auto no-scrollbar" role="tablist" aria-label="Filtrar por status">
+          {STATUS_FILTERS.map((f) => {
+            const active = status === f.value;
+            return (
+              <button
+                key={f.value}
+                role="tab"
+                aria-selected={active}
+                onClick={() => setStatus(f.value)}
+                className={`shrink-0 px-3 py-1.5 rounded-full font-label text-[8px] border transition-colors ${active ? 'bg-[#C9A45C] text-[#0E0B0C] border-[#C9A45C]' : 'border-[#2A1A1C] text-[#B8ADA0] active:border-[#C9A45C]'}`}
+              >
+                {f.label}
+              </button>
+            );
+          })}
         </div>
       </section>
 
@@ -279,11 +334,14 @@ function OrdersPanel({ password }: { password: string }) {
           const open = expanded === order.id;
           const st = STATUS_LABELS[order.status];
           return (
-            <article key={order.id} className="bg-[#160F10] border border-[#2A1A1C] hover:border-[#C9A45C]/40 transition-colors">
-              <button onClick={() => setExpanded(open ? null : order.id)} className="w-full text-left p-4 grid grid-cols-[1fr_auto] md:grid-cols-[2fr_1.6fr_1fr_1fr_auto] gap-3 items-center">
+            <article key={order.id} className={`gala-frame--thin bg-[#160F10] transition-colors ${open ? 'bg-[#1A1113]' : ''}`}>
+              <button onClick={() => setExpanded(open ? null : order.id)} className="w-full text-left p-4 grid grid-cols-[1fr_auto] md:grid-cols-[2fr_1.6fr_1fr_1fr_auto] gap-3 items-center cursor-pointer">
                 <div className="min-w-0">
                   <span className="font-display text-sm normal-case tracking-normal block truncate">{order.buyer_name}</span>
                   <span className="text-[10px] text-[#B8ADA0] block truncate">{order.buyer_email ?? '—'} · {formatPhone(order.buyer_phone)}</span>
+                  <span className="md:hidden text-[10px] text-[#C9A45C] block truncate mt-0.5">
+                    {order.product_name ?? TICKET_KINDS[order.kind].label} · {order.kind === 'paid' ? formatPrice(order.paid_amount_cents ?? order.amount_cents) : TICKET_KINDS[order.kind].short} · {order.quantity} {order.quantity > 1 ? 'pessoas' : 'pessoa'}
+                  </span>
                 </div>
                 <div className="hidden md:block min-w-0">
                   <span className="text-xs block truncate">{order.product_name ?? TICKET_KINDS[order.kind].label}</span>
@@ -317,23 +375,31 @@ function OrdersPanel({ password }: { password: string }) {
 
                   {/* INGRESSOS */}
                   {order.tickets.length > 0 ? (
-                    <div className="border border-[#2A1A1C]">
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-2">
                       {order.tickets.map((t) => (
-                        <div key={t.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2 border-b border-[#2A1A1C] last:border-b-0">
-                          <span className="font-display text-xs text-[#C9A45C] tracking-[0.15em]">{t.ticket_code}</span>
-                          <span className={t.status === 'cancelled' ? 'line-through text-[#7A6F66]' : ''}>{t.attendee_name}</span>
-                          <span className="font-label text-[7px] text-[#B8ADA0]">{ACCESS_LABELS[t.access].short}</span>
-                          <span className="font-label text-[7px]" style={{ color: TICKET_KINDS[t.kind].color }}>{TICKET_KINDS[t.kind].short}</span>
-                          {t.access !== 'day' && <span className={`font-label text-[7px] ${t.checkin_gala_at ? 'text-emerald-400' : 'text-[#7A6F66]'}`}>Gala: {t.checkin_gala_at ? formatDate(t.checkin_gala_at) : 'não entrou'}</span>}
-                          {t.access !== 'gala' && <span className={`font-label text-[7px] ${t.checkin_day_at ? 'text-emerald-400' : 'text-[#7A6F66]'}`}>Day: {t.checkin_day_at ? formatDate(t.checkin_day_at) : 'não entrou'}</span>}
-                          <span className="ml-auto flex items-center gap-2">
-                            <button onClick={() => void runTicketAction(t, 'rename_ticket')} className="text-[9px] text-[#B8ADA0] hover:text-[#F3ECE2] underline">renomear</button>
-                            {t.status === 'issued' ? (
-                              <button onClick={() => void runTicketAction(t, 'cancel_ticket')} className="text-[9px] text-red-300 hover:text-red-200 underline">cancelar</button>
-                            ) : (
-                              <button onClick={() => void runTicketAction(t, 'restore_ticket')} className="text-[9px] text-emerald-300 underline">reativar</button>
-                            )}
-                          </span>
+                        <div key={t.id} className={`gala-frame--thin bg-[#0E0B0C]/60 p-3 ${t.status === 'cancelled' ? 'opacity-60' : ''}`}>
+                          <div className="flex items-start justify-between gap-3">
+                            <div className="min-w-0">
+                              <span className="font-display text-xs text-[#C9A45C] tracking-[0.15em] block">{t.ticket_code}</span>
+                              <span className={`block text-sm mt-0.5 ${t.status === 'cancelled' ? 'line-through text-[#7A6F66]' : ''}`}>{t.attendee_name}</span>
+                            </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <Badge variant="outline">{ACCESS_LABELS[t.access].short}</Badge>
+                              {t.kind !== 'paid' && <Badge variant="muted" style={{ color: TICKET_KINDS[t.kind].color }}>{TICKET_KINDS[t.kind].short}</Badge>}
+                            </div>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2 font-label text-[7px]">
+                            {t.access !== 'day' && <span className={t.checkin_gala_at ? 'text-emerald-400' : 'text-[#7A6F66]'}>Gala: {t.checkin_gala_at ? formatDate(t.checkin_gala_at) : 'não entrou'}</span>}
+                            {t.access !== 'gala' && <span className={t.checkin_day_at ? 'text-emerald-400' : 'text-[#7A6F66]'}>Day: {t.checkin_day_at ? formatDate(t.checkin_day_at) : 'não entrou'}</span>}
+                            <span className="ml-auto flex items-center gap-1">
+                              <Button variant="ghost" size="sm" onClick={() => void runTicketAction(t, 'rename_ticket')} className="h-7 px-2 gap-1 text-[8px]"><Pencil className="size-3" /> renomear</Button>
+                              {t.status === 'issued' ? (
+                                <Button variant="ghost" size="sm" onClick={() => void runTicketAction(t, 'cancel_ticket')} className="h-7 px-2 text-[8px] text-red-300 hover:text-red-200">cancelar</Button>
+                              ) : (
+                                <Button variant="ghost" size="sm" onClick={() => void runTicketAction(t, 'restore_ticket')} className="h-7 px-2 text-[8px] text-emerald-300">reativar</Button>
+                              )}
+                            </span>
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -342,32 +408,34 @@ function OrdersPanel({ password }: { password: string }) {
                   )}
 
                   {/* AÇÕES DO PEDIDO */}
-                  <div className="flex flex-wrap gap-2">
+                  <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2">
                     {order.status === 'paid' && (
                       <>
-                        <button onClick={() => void downloadPdf(order)} className="btn-gold-outline px-3 py-2 text-[8px] flex items-center gap-1.5"><FileDown className="w-3 h-3" /> PDF dos ingressos</button>
-                        <button onClick={() => void resendEmail(order)} disabled={busy === order.id} className="btn-gold-outline px-3 py-2 text-[8px] flex items-center gap-1.5"><Mail className="w-3 h-3" /> Reenviar e-mail</button>
-                        <button onClick={() => void runAction(order.id, 'cancel', {}, `Cancelar o pedido de ${order.buyer_name}? Todos os ingressos deixam de valer. Estorno é manual no gateway.`)} className="px-3 py-2 text-[8px] font-label border border-red-500/40 text-red-300 hover:bg-red-950/40 flex items-center gap-1.5"><XCircle className="w-3 h-3" /> Cancelar pedido</button>
+                        <Button variant="outline" size="sm" onClick={() => void downloadPdf(order)} className="gap-1.5"><FileDown className="size-3" /> PDF</Button>
+                        <Button variant="outline" size="sm" onClick={() => void resendEmail(order)} disabled={busy === order.id} className="gap-1.5"><Mail className="size-3" /> Reenviar e-mail</Button>
+                        <Button variant="ghost" size="sm" onClick={() => void runAction(order.id, 'cancel', {}, `Cancelar o pedido de ${order.buyer_name}? Todos os ingressos deixam de valer. Estorno é manual no gateway.`)} className="gap-1.5 border border-red-500/40 text-red-300 hover:bg-red-950/40 hover:text-red-200"><XCircle className="size-3" /> Cancelar pedido</Button>
                       </>
                     )}
                     {(order.status === 'pending' || order.status === 'expired') && order.kind === 'paid' && (
                       <>
-                        <button onClick={() => void runAction(order.id, 'approve', {}, `Aprovar MANUALMENTE o pedido de ${order.buyer_name} (${formatPrice(order.amount_cents)})?\n\nIsso emite os ingressos sem passar pelo gateway. Use só para pagamento recebido por fora.`)} disabled={busy === order.id} className="btn-gold px-3 py-2 text-[8px] flex items-center gap-1.5"><UserCheck className="w-3 h-3" /> Aprovar manualmente</button>
-                        <button onClick={() => void runAction(order.id, 'delete', {}, `Excluir o pedido de ${order.buyer_name}?`)} className="px-3 py-2 text-[8px] font-label border border-[#2A1A1C] text-[#B8ADA0] hover:border-red-500/40 hover:text-red-300 flex items-center gap-1.5"><Trash2 className="w-3 h-3" /> Excluir</button>
+                        <Button variant="gold" size="sm" onClick={() => void runAction(order.id, 'approve', {}, `Aprovar MANUALMENTE o pedido de ${order.buyer_name} (${formatPrice(order.amount_cents)})?\n\nIsso emite os ingressos sem passar pelo gateway. Use só para pagamento recebido por fora.`)} disabled={busy === order.id} className="gap-1.5"><UserCheck className="size-3" /> Aprovar manualmente</Button>
+                        <Button variant="ghost" size="sm" onClick={() => void runAction(order.id, 'delete', {}, `Excluir o pedido de ${order.buyer_name}?`)} className="gap-1.5 border border-[#2A1A1C] hover:border-red-500/40 hover:text-red-300"><Trash2 className="size-3" /> Excluir</Button>
                       </>
                     )}
                     {order.status === 'cancelled' && order.kind === 'paid' && (
-                      <button onClick={() => void runAction(order.id, 'delete', {}, `Excluir definitivamente o pedido de ${order.buyer_name}?`)} className="px-3 py-2 text-[8px] font-label border border-[#2A1A1C] text-[#B8ADA0] hover:border-red-500/40 hover:text-red-300 flex items-center gap-1.5"><Trash2 className="w-3 h-3" /> Excluir</button>
+                      <Button variant="ghost" size="sm" onClick={() => void runAction(order.id, 'delete', {}, `Excluir definitivamente o pedido de ${order.buyer_name}?`)} className="gap-1.5 border border-[#2A1A1C] hover:border-red-500/40 hover:text-red-300"><Trash2 className="size-3" /> Excluir</Button>
                     )}
-                    <button
+                    <Button
+                      variant="ghost"
+                      size="sm"
                       onClick={() => {
                         const notes = prompt('Observação interna do pedido:', order.notes ?? '');
                         if (notes !== null) void runAction(order.id, 'note', { notes });
                       }}
-                      className="px-3 py-2 text-[8px] font-label border border-[#2A1A1C] text-[#B8ADA0] hover:border-[#C9A45C]"
+                      className="col-span-2 sm:col-span-1 border border-[#2A1A1C] hover:border-[#C9A45C] justify-start sm:justify-center text-left whitespace-normal h-auto"
                     >
                       {order.notes ? `Obs: ${order.notes}` : 'Adicionar observação'}
-                    </button>
+                    </Button>
                   </div>
                 </div>
               )}
@@ -422,21 +490,30 @@ function CourtesyForm({ password, onDone }: { password: string; onDone: (text: s
   };
 
   return (
-    <form onSubmit={submit} className="bg-[#160F10] border border-[#C9A45C]/50 p-5 space-y-4 text-xs">
-      <div className="flex flex-wrap items-center gap-4">
-        <span className="font-label text-[8px] text-[#C9A45C]">Emitir sem pagamento</span>
-        <label className="flex items-center gap-2 cursor-pointer"><input type="radio" checked={kind === 'courtesy'} onChange={() => setKind('courtesy')} /> Cortesia (convidado)</label>
-        <label className="flex items-center gap-2 cursor-pointer"><input type="radio" checked={kind === 'volunteer'} onChange={() => setKind('volunteer')} /> Voluntário (equipe)</label>
+    <form onSubmit={submit} className="space-y-4 text-xs">
+      <div className="grid grid-cols-2 gap-2">
+        {([['courtesy', 'Cortesia', 'convidado'], ['volunteer', 'Voluntário', 'equipe']] as const).map(([value, label, sub]) => (
+          <button
+            key={value}
+            type="button"
+            onClick={() => setKind(value)}
+            aria-pressed={kind === value}
+            className={`p-3 text-left rounded-lg [corner-shape:bevel] border transition-colors cursor-pointer ${kind === value ? 'border-[#C9A45C] bg-[#6B0F1A]/30' : 'border-[#2A1A1C] hover:border-[#C9A45C]/50'}`}
+          >
+            <span className={`font-display text-sm block ${kind === value ? 'text-[#C9A45C]' : ''}`}>{label}</span>
+            <span className="font-label text-[7px] text-[#B8ADA0]">{sub}</span>
+          </button>
+        ))}
       </div>
       <p className="text-[10px] text-[#B8ADA0] leading-relaxed">
         {kind === 'volunteer'
           ? 'Gera um código RG-V-XXXXXX para a equipe. Só o nome é obrigatório. Conta como ingresso, mas não na receita.'
           : 'Gera um código RG-C-XXXXXX válido na portaria. Nome + WhatsApp obrigatórios. Com e-mail, o PDF vai automaticamente; sem e-mail, baixe o PDF e mande pelo WhatsApp.'}
       </p>
-      <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Nome completo *" required className="input-gala md:col-span-2" />
-        <input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder={kind === 'courtesy' ? 'WhatsApp com DDD *' : 'WhatsApp (opcional)'} className="input-gala" />
-        <input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="E-mail (opcional)" className="input-gala" />
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="Nome completo *" required className="sm:col-span-2" />
+        <Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder={kind === 'courtesy' ? 'WhatsApp com DDD *' : 'WhatsApp (opcional)'} />
+        <Input value={email} onChange={(e) => setEmail(e.target.value)} placeholder="E-mail (opcional)" />
         <Select value={access} onValueChange={(v) => setAccess(v as TicketAccess)}>
           <SelectTrigger aria-label="Tipo de acesso"><SelectValue /></SelectTrigger>
           <SelectContent>
@@ -445,11 +522,11 @@ function CourtesyForm({ password, onDone }: { password: string; onDone: (text: s
             <SelectItem value="both">Acesso: Gala + Day</SelectItem>
           </SelectContent>
         </Select>
+        <Input value={note} onChange={(e) => setNote(e.target.value)} placeholder={kind === 'volunteer' ? 'Função (ex.: som, recepção)' : 'Observação (ex.: pastor convidado)'} />
       </div>
-      <div className="grid grid-cols-1 md:grid-cols-5 gap-3 items-center">
-        <input value={note} onChange={(e) => setNote(e.target.value)} placeholder={kind === 'volunteer' ? 'Função (ex.: som, recepção)' : 'Observação (ex.: pastor convidado)'} className="input-gala md:col-span-3" />
+      <div className="flex flex-col sm:flex-row sm:items-center gap-3">
         <label className="flex items-center gap-2 text-[10px] text-[#B8ADA0] cursor-pointer"><input type="checkbox" checked={sendEmail} onChange={(e) => setSendEmail(e.target.checked)} /> Enviar e-mail se houver</label>
-        <button type="submit" disabled={loading} className="btn-gold py-3 text-[9px]">{loading ? 'Emitindo...' : 'Emitir ingresso'}</button>
+        <Button type="submit" variant="gold" disabled={loading} className="sm:ml-auto">{loading ? 'Emitindo...' : 'Emitir ingresso'}</Button>
       </div>
     </form>
   );
@@ -475,11 +552,11 @@ function EmailTools({ password }: { password: string }) {
   };
 
   return (
-    <div className="bg-[#160F10] border border-[#2A1A1C] p-5 space-y-3 text-xs">
+    <div className="space-y-3 text-xs">
       <p className="font-label text-[8px] text-[#C9A45C]">Cota do Resend: <span className="text-[#F3ECE2] normal-case tracking-normal">{usage ?? 'consultando...'}</span></p>
       <form onSubmit={send} className="flex flex-col sm:flex-row gap-2">
-        <input type="email" value={to} onChange={(e) => setTo(e.target.value)} placeholder="Enviar e-mail de ingresso de teste para..." required className="input-gala flex-1" />
-        <button type="submit" className="btn-gold-outline px-5 py-3 text-[9px]">Enviar teste</button>
+        <Input type="email" value={to} onChange={(e) => setTo(e.target.value)} placeholder="Enviar e-mail de ingresso de teste para..." required className="flex-1" />
+        <Button type="submit" variant="outline" size="sm">Enviar teste</Button>
       </form>
       {result && <p className="text-[10px] text-[#B8ADA0]">{result}</p>}
     </div>

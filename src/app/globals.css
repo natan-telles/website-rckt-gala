@@ -87,9 +87,12 @@ body {
   color: var(--ivory);
   font-family: var(--font-montserrat), -apple-system, sans-serif;
   font-weight: 300;
-  overflow-x: hidden;
+  /* clip (e não hidden): evita rolagem lateral sem transformar o body em scroll container,
+     o que no iOS faz elementos position:fixed rolarem junto com a página */
+  overflow-x: clip;
   -webkit-font-smoothing: antialiased;
 }
+html { overflow-x: clip; }
 
 /* Títulos: Playfair em caixa alta */
 .font-display {
@@ -354,6 +357,12 @@ body {
 .input-gala::placeholder { color: var(--ivory-faint); }
 .input-gala:focus { border-color: var(--gold); box-shadow: 0 0 0 3px rgba(201, 164, 92, 0.14), 0 0 24px rgba(201, 164, 92, 0.1); }
 
+}
+
+/* Faixas deslizantes sem barra de rolagem visível (resumo e chips do admin no celular) */
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar { display: none; }
 }
 
 /* Cortina de veludo: foto procedural + vinheta + sanefa */

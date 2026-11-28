@@ -4,6 +4,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Camera, CheckCircle2, CircleAlert, Keyboard, ScanLine, Users, X } from 'lucide-react';
 import { BrowserQRCodeReader, type IScannerControls } from '@zxing/browser';
 import { AdminShell } from '@/components/AdminShell';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { adminFetch } from '@/lib/admin-session';
 import { EVENT_LABELS } from '@/lib/event';
 import { TICKET_KINDS } from '@/lib/tickets/kinds';
@@ -152,7 +154,7 @@ function CheckinPanel({ password }: { password: string }) {
           <button
             key={key}
             onClick={() => chooseEvent(key)}
-            className={`p-4 border text-left transition-colors ${event === key ? 'border-[#C9A45C] bg-[#6B0F1A]/40' : 'border-[#2A1A1C] bg-[#160F10] hover:border-[#C9A45C]/50'}`}
+            className={`p-4 text-left transition-colors rounded-xl [corner-shape:bevel] cursor-pointer ${event === key ? 'gala-frame bg-[#6B0F1A]/40' : 'gala-frame--thin bg-[#160F10]'}`}
           >
             <span className="font-label text-[7px] text-[#B8ADA0] block">Portaria de</span>
             <span className={`font-display text-lg block mt-1 ${event === key ? 'text-[#C9A45C]' : 'text-[#F3ECE2]'}`}>{EVENT_LABELS[key].name}</span>
@@ -163,22 +165,22 @@ function CheckinPanel({ password }: { password: string }) {
 
       {/* CONTADOR AO VIVO */}
       <section className="max-w-xl mx-auto mb-4 grid grid-cols-3 gap-2">
-        <div className="col-span-3 sm:col-span-1 bg-[#160F10] border border-[#C9A45C]/60 p-4">
+        <div className="col-span-3 sm:col-span-1 gala-frame bg-[#160F10] p-4">
           <span className="font-label text-[7px] text-[#B8ADA0] flex items-center gap-1"><Users className="w-3 h-3 text-[#C9A45C]" /> Na festa</span>
           <div className="font-display text-4xl text-[#C9A45C] mt-1">
             {stats ? stats.checkedIn : '—'}<span className="text-[#7A6F66] text-lg"> / {stats ? stats.total : '—'}</span>
           </div>
           <span className="text-[9px] text-[#7A6F66]">ingressos válidos p/ {EVENT_LABELS[event].name}</span>
         </div>
-        <div className="bg-[#160F10] border border-[#2A1A1C] p-4">
+        <div className="gala-frame--thin bg-[#160F10] p-4">
           <span className="font-label text-[7px] text-[#B8ADA0]">Faltam</span>
           <div className="font-display text-3xl mt-1">{stats ? stats.remaining : '—'}</div>
         </div>
-        <div className="bg-[#160F10] border border-[#2A1A1C] p-4">
+        <div className="gala-frame--thin bg-[#160F10] p-4">
           <span className="font-label text-[7px] text-[#B8ADA0]">Últimos 15 min</span>
           <div className="font-display text-3xl mt-1">{stats ? stats.last15min : '—'}</div>
         </div>
-        <div className="bg-[#160F10] border border-[#2A1A1C] p-4">
+        <div className="gala-frame--thin bg-[#160F10] p-4">
           <span className="font-label text-[7px] text-[#B8ADA0]">Cortesias · Equipe</span>
           <div className="font-display text-xl mt-1">
             <span className="text-[#F3ECE2]">{stats ? `${stats.courtesyIn}/${stats.courtesyTotal}` : '—'}</span>
@@ -188,7 +190,7 @@ function CheckinPanel({ password }: { password: string }) {
         </div>
       </section>
 
-      <section className="max-w-xl mx-auto bg-[#160F10] border border-[#C9A45C]/40 p-5 md:p-8 shadow-2xl">
+      <section className="max-w-xl mx-auto gala-frame bg-[#160F10] p-5 md:p-8 shadow-2xl">
         <div className="text-center mb-6">
           <ScanLine className="w-10 h-10 mx-auto text-[#C9A45C] mb-3" />
           <h2 className="font-display text-2xl">Check-in · {EVENT_LABELS[event].name}</h2>
@@ -198,21 +200,21 @@ function CheckinPanel({ password }: { password: string }) {
         <video ref={videoRef} muted playsInline className={`w-full aspect-square object-cover bg-black border border-[#C9A45C] mb-3 ${cameraActive ? '' : 'hidden'}`} />
 
         <div className="flex gap-2 mb-3">
-          <button onClick={cameraActive ? stopCamera : startCamera} disabled={submitting} className="btn-gold flex-1 flex items-center justify-center gap-2 py-3 text-[10px]">
-            {cameraActive ? <X className="w-4 h-4" /> : <Camera className="w-4 h-4" />}
+          <Button variant="gold" size="lg" onClick={cameraActive ? stopCamera : startCamera} disabled={submitting} className="flex-1 gap-2">
+            {cameraActive ? <X className="size-4" /> : <Camera className="size-4" />}
             {cameraActive ? 'Fechar câmera' : 'Ler QR Code'}
-          </button>
+          </Button>
         </div>
         {cameraError && <p className="text-xs text-amber-300 mb-3">{cameraError}</p>}
 
         <form onSubmit={(e) => { e.preventDefault(); void checkIn(ticketCode); }} className="flex gap-2">
           <label className="sr-only" htmlFor="ticket-code">Código do ingresso</label>
-          <input id="ticket-code" value={ticketCode} onChange={(e) => setTicketCode(e.target.value.toUpperCase())} placeholder="EX.: RG-A1B2C3D4" autoComplete="off" autoFocus className="input-gala uppercase" />
-          <button type="submit" disabled={submitting || !ticketCode.trim()} className="btn-gold-outline px-4 text-[9px] flex items-center gap-2"><Keyboard className="w-4 h-4" /> Validar</button>
+          <Input id="ticket-code" value={ticketCode} onChange={(e) => setTicketCode(e.target.value.toUpperCase())} placeholder="EX.: RG-A1B2C3D4" autoComplete="off" autoFocus className="uppercase" />
+          <Button type="submit" variant="outline" size="sm" disabled={submitting || !ticketCode.trim()} className="gap-2 shrink-0"><Keyboard className="size-4" /> Validar</Button>
         </form>
 
         {result && (
-          <div className={`mt-5 border p-5 text-center ${accepted ? 'border-emerald-500 bg-emerald-950/30' : wasUsed || wrongEvent ? 'border-amber-500 bg-amber-950/30' : 'border-red-500 bg-red-950/30'}`}>
+          <div className={`mt-5 border rounded-xl [corner-shape:bevel] p-5 text-center ${accepted ? 'border-emerald-500 bg-emerald-950/30' : wasUsed || wrongEvent ? 'border-amber-500 bg-amber-950/30' : 'border-red-500 bg-red-950/30'}`}>
             {accepted ? <CheckCircle2 className="w-10 h-10 text-emerald-400 mx-auto mb-2" /> : <CircleAlert className={`w-10 h-10 mx-auto mb-2 ${wasUsed || wrongEvent ? 'text-amber-400' : 'text-red-400'}`} />}
             <p className="font-display text-xl">{accepted ? 'Entrada liberada' : wasUsed ? 'Ingresso já utilizado' : wrongEvent ? 'Ingresso de outro evento' : 'Entrada não liberada'}</p>
             {result.name && <p className="font-display text-base normal-case tracking-normal mt-2">{result.name}</p>}

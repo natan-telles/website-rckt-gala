@@ -6,6 +6,8 @@ import { Lock, LogOut } from 'lucide-react';
 import { AdminNavTabs, type AdminTab } from './AdminNavTabs';
 import { RocketTrophyIcon } from './RocketTrophyIcon';
 import { login, storeSession, useAdminPassword, useAdminRole } from '@/lib/admin-session';
+import { Button } from './ui/button';
+import { Input } from './ui/input';
 
 interface AdminShellProps {
   tab: AdminTab;
@@ -41,7 +43,7 @@ export function AdminShell({ tab, title, subtitle, allowCheckinRole = false, chi
   if (needsLogin) {
     return (
       <div className="min-h-screen bg-[#0E0B0C] text-[#F3ECE2] flex items-center justify-center p-4">
-        <div className="bg-[#160F10] border border-[#C9A45C]/60 p-8 max-w-sm w-full text-center shadow-2xl">
+        <div className="gala-frame bg-[#160F10] p-8 max-w-sm w-full text-center shadow-2xl">
           <RocketTrophyIcon className="w-8 h-12 mx-auto mb-4" color="#C9A45C" />
           <span className="font-label text-[8px] text-[#C9A45C] block mb-2">Rocket Gala 26&apos; · Painel</span>
           <h1 className="font-display text-xl mb-2">Acesso restrito</h1>
@@ -51,12 +53,12 @@ export function AdminShell({ tab, title, subtitle, allowCheckinRole = false, chi
           <form onSubmit={handleLogin} className="space-y-3">
             <div className="relative">
               <Lock className="w-4 h-4 text-[#7A6F66] absolute left-3 top-3.5" />
-              <input type="password" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="Senha" autoFocus className="input-gala pl-10" />
+              <Input type="password" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="Senha" autoFocus className="pl-10" />
             </div>
             {error && <p className="text-xs text-[#B3121F]">{error}</p>}
-            <button type="submit" disabled={loading || !pw} className="btn-gold w-full py-3 text-[10px]">
+            <Button type="submit" variant="gold" disabled={loading || !pw} className="w-full">
               {loading ? 'Entrando...' : 'Entrar'}
-            </button>
+            </Button>
           </form>
           <Link href="/" className="block mt-5 font-label text-[8px] text-[#7A6F66] hover:text-[#F3ECE2]">
             ← Voltar ao site
@@ -69,22 +71,23 @@ export function AdminShell({ tab, title, subtitle, allowCheckinRole = false, chi
   const isCheckinOnly = role === 'checkin';
 
   return (
-    <main className="min-h-screen bg-[#0E0B0C] text-[#F3ECE2] p-4 pb-28 md:p-8">
-      <header className="max-w-7xl mx-auto border-b border-[#C9A45C]/30 pb-6 mb-8">
+    <main className="min-h-screen bg-[#0E0B0C] text-[#F3ECE2] px-4 py-4 pb-[calc(6.5rem+env(safe-area-inset-bottom))] md:p-8">
+      <header className="max-w-7xl mx-auto border-b border-[#C9A45C]/30 pb-4 md:pb-6 mb-5 md:mb-8">
         <div className="flex items-center gap-3">
           <RocketTrophyIcon className="w-5 h-8 shrink-0" color="#C9A45C" />
           <div className="min-w-0 flex-1">
-            <h1 className="font-display text-xl md:text-2xl">
-              Rocket Gala 26&apos; <span className="text-[#C9A45C]">· {title}</span>
+            <h1 className="font-display text-lg md:text-2xl leading-tight">
+              <span className="hidden md:inline">Rocket Gala 26&apos; · </span>
+              <span className="text-[#C9A45C]">{title}</span>
             </h1>
-            {subtitle && <p className="font-label text-[8px] text-[#B8ADA0] mt-1">{subtitle}{isCheckinOnly ? ' · acesso de portaria' : ''}</p>}
+            {subtitle && <p className="font-label text-[8px] text-[#B8ADA0] mt-1 truncate">{subtitle}{isCheckinOnly ? ' · acesso de portaria' : ''}</p>}
           </div>
           <Link href="/" className="hidden sm:block font-label text-[8px] text-[#7A6F66] hover:text-[#F3ECE2]">
             Ver site
           </Link>
-          <button onClick={() => storeSession(null, null)} className="p-2 bg-[#160F10] border border-[#2A1A1C] hover:border-[#B3121F] text-[#B8ADA0] hover:text-[#F3ECE2]" title="Sair">
-            <LogOut className="w-4 h-4" />
-          </button>
+          <Button variant="ghost" size="icon" onClick={() => storeSession(null, null)} title="Sair" aria-label="Sair" className="border border-[#2A1A1C] hover:border-[#B3121F]">
+            <LogOut className="size-4" />
+          </Button>
         </div>
         {!isCheckinOnly && <AdminNavTabs activeTab={tab} />}
       </header>
