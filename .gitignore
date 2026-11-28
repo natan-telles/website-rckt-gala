@@ -40,3 +40,6 @@ yarn-error.log*
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+
+# originais enviados pelo WhatsApp (ficam fora do repo; o site usa os gala-*.jpg otimizados)
+public/img/gala/WhatsApp*

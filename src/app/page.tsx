@@ -22,9 +22,9 @@ import { ACCESS_LABELS, BRAND, DAY, GALA } from '@/lib/event';
 import type { PublicProduct } from '@/types/database';
 import type { ProductsResponse } from '@/app/api/products/route';
 
-import clima01 from '../../public/img/gala/clima-01.jpg';
-import clima02 from '../../public/img/gala/clima-02.jpg';
-import clima03 from '../../public/img/gala/clima-03.jpg';
+import fotoEvento from '../../public/img/gala/gala-evento.jpg';
+import fotoDressCode from '../../public/img/gala/gala-dresscode.jpg';
+import fotoCortinas from '../../public/img/gala/gala-cortinas.jpg';
 
 // ==============================================================================
 // Textos do briefing (uma frase escolhida para cada parte do site)
@@ -133,7 +133,7 @@ export default function Home() {
           <div className="grid grid-cols-1 md:grid-cols-12 gap-12 md:gap-16 items-center">
             <Reveal className="md:col-span-5">
               <div className="photo-bw relative aspect-[4/5] border border-[#C9A45C]/40 overflow-hidden">
-                <Image src={clima01} alt="Clima da festa: ambiente de gala em preto e branco" fill placeholder="blur" sizes="(min-width: 768px) 40vw, 100vw" className="object-cover" />
+                <Image src={fotoEvento} alt="Convidados de gala entrando no salão, vistos por entre as cortinas vermelhas" fill placeholder="blur" sizes="(min-width: 768px) 40vw, 100vw" className="object-cover" />
               </div>
             </Reveal>
             <Reveal className="md:col-span-7" delay={120}>
@@ -253,7 +253,7 @@ export default function Home() {
             </Reveal>
             <Reveal className="md:col-span-5 order-1 md:order-2" delay={120}>
               <div className="photo-bw relative aspect-[4/3] md:aspect-[4/5] border border-[#C9A45C]/40 overflow-hidden">
-                <Image src={clima02} alt="Convidados vestidos para o tapete vermelho, em preto e branco" fill placeholder="blur" sizes="(min-width: 768px) 40vw, 100vw" className="object-cover" />
+                <Image src={fotoDressCode} alt="Convidados em trajes de gala descendo uma escada de tapete vermelho" fill placeholder="blur" sizes="(min-width: 768px) 40vw, 100vw" className="object-cover" />
               </div>
             </Reveal>
           </div>
@@ -296,7 +296,7 @@ export default function Home() {
         {/* ============ CLIMA: FOTO GRANDE ============ */}
         <section className="relative overflow-hidden border-y border-[#C9A45C]/30">
           <div className="photo-bw absolute inset-0">
-            <Image src={clima03} alt="Pista de dança da gala em preto e branco" fill placeholder="blur" sizes="100vw" className="object-cover opacity-60" />
+            <Image src={fotoCortinas} alt="Cortinas vermelhas e pedestais dourados de um tapete vermelho" fill placeholder="blur" sizes="100vw" className="object-cover opacity-55" />
           </div>
           <div className="absolute inset-0 bg-gradient-to-b from-[#0E0B0C] via-[#0E0B0C]/30 to-[#0E0B0C]" />
           <Reveal className="relative max-w-3xl mx-auto px-4 py-32 md:py-44 text-center">
@@ -324,7 +324,7 @@ export default function Home() {
 
         {/* ============ FECHAMENTO ============ */}
         <section className="relative overflow-hidden">
-          <div className="absolute inset-0 bg-[url('/img/gala/curtain.jpg')] bg-cover bg-bottom opacity-70" aria-hidden />
+          <div className="absolute inset-0 bg-[url('/img/gala/gala-palco.jpg')] bg-cover bg-center opacity-60" aria-hidden />
           <div className="absolute inset-0 bg-gradient-to-b from-[#0E0B0C] via-[#0E0B0C]/40 to-[#0E0B0C]/80" />
           <Reveal className="relative max-w-3xl mx-auto px-4 py-28 md:py-36 text-center">
             <h2 className="font-display text-2xl sm:text-3xl md:text-4xl leading-snug">{COPY.closing[0]}</h2>

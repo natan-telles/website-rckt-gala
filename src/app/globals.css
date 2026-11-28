@@ -380,12 +380,12 @@ html { overflow-x: clip; }
   clip-path: polygon(38% 0, 62% 0, 100% 100%, 0 100%);
 }
 
-/* Fotos P&B com granulação (seções de clima) */
+/* Fotos de clima: cor da paleta (vermelho/dourado), contraste leve e zoom suave no hover */
 .photo-bw img {
-  filter: grayscale(1) contrast(1.15) brightness(0.9);
+  filter: contrast(1.08) saturate(0.95) brightness(0.92);
   transition: filter 0.6s ease, transform 0.9s cubic-bezier(0.16, 1, 0.3, 1);
 }
-.photo-bw:hover img { filter: grayscale(0.85) contrast(1.1) brightness(1); transform: scale(1.03); }
+.photo-bw:hover img { filter: contrast(1.05) saturate(1) brightness(1); transform: scale(1.03); }
 
 /* Grão de filme */
 .grain-overlay {
