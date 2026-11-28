@@ -2,6 +2,8 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   cacheComponents: true,
+  // Qualidades permitidas no otimizador de imagens (o padrão do Next 16 é só 75)
+  images: { qualities: [75, 85, 90] },
   // @react-pdf/renderer roda no Node puro (gera o PDF do ingresso); não deve ser empacotado pelo bundler
   serverExternalPackages: ["@react-pdf/renderer"],
   // As fontes da marca (Playfair, Pinyon, Montserrat) são lidas do disco pelo gerador de PDF:

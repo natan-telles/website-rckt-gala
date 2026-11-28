@@ -72,7 +72,7 @@ const FAQ: Array<{ q: string; a: React.ReactNode }> = [
 const INFO_ROWS: Array<{ label: string; gala: string; day: string }> = [
   { label: 'Data', gala: `${GALA.weekday} · ${GALA.dateLabel}`, day: `${DAY.weekday} · ${DAY.dateLabel}` },
   { label: 'Horário', gala: GALA.timeLabel, day: DAY.timeLabel },
-  { label: 'Local', gala: `${GALA.venue} · ${GALA.address}`, day: DAY.venue },
+  { label: 'Local', gala: `${GALA.venue} · ${GALA.address}`, day: `${DAY.venue} · ${DAY.address}` },
   { label: 'Alimentação', gala: GALA.includes, day: DAY.includes },
   { label: 'Dress code', gala: 'Gala (traje de tapete vermelho)', day: 'Livre · roupa confortável para jogar' },
   { label: 'Atrações', gala: GALA.attractions, day: DAY.attractions },
@@ -132,8 +132,8 @@ export default function Home() {
         <section className="max-w-6xl mx-auto px-4 py-24 md:py-32">
           <div className="grid grid-cols-1 md:grid-cols-12 gap-12 md:gap-16 items-center">
             <Reveal className="md:col-span-5">
-              <div className="photo-bw relative aspect-[4/5] border border-[#C9A45C]/40 overflow-hidden">
-                <Image src={fotoEvento} alt="Duas mãos disputando um troféu dourado diante de uma cortina vermelha" fill placeholder="blur" sizes="(min-width: 768px) 40vw, 100vw" className="object-cover" />
+              <div className="photo-bw relative aspect-[2/3] border border-[#C9A45C]/40 overflow-hidden">
+                <Image src={fotoEvento} alt="Duas mãos disputando um troféu dourado diante de uma cortina vermelha" fill placeholder="blur" quality={90} sizes="(min-width: 1280px) 520px, (min-width: 768px) 42vw, 100vw" className="object-cover" />
               </div>
             </Reveal>
             <Reveal className="md:col-span-7" delay={120}>
@@ -252,8 +252,8 @@ export default function Home() {
               <p className="font-script text-2xl text-[#F3ECE2] mt-4">{COPY.dressSub}</p>
             </Reveal>
             <Reveal className="md:col-span-5 order-1 md:order-2" delay={120}>
-              <div className="photo-bw relative aspect-[4/3] md:aspect-[4/5] border border-[#C9A45C]/40 overflow-hidden">
-                <Image src={fotoDressCode} alt="Convidados em trajes de gala descendo uma escada de tapete vermelho" fill placeholder="blur" sizes="(min-width: 768px) 40vw, 100vw" className="object-cover" />
+              <div className="photo-bw relative aspect-[3/4] md:aspect-[2/3] border border-[#C9A45C]/40 overflow-hidden">
+                <Image src={fotoDressCode} alt="Convidados em trajes de gala descendo uma escada de tapete vermelho" fill placeholder="blur" quality={90} sizes="(min-width: 1280px) 520px, (min-width: 768px) 42vw, 100vw" className="object-cover" />
               </div>
             </Reveal>
           </div>
@@ -296,7 +296,7 @@ export default function Home() {
         {/* ============ CLIMA: FOTO GRANDE ============ */}
         <section className="relative overflow-hidden border-y border-[#C9A45C]/30">
           <div className="photo-bw absolute inset-0">
-            <Image src={fotoCortinas} alt="Cortinas vermelhas e pedestais dourados de um tapete vermelho" fill placeholder="blur" sizes="100vw" className="object-cover opacity-55" />
+            <Image src={fotoCortinas} alt="Cortinas vermelhas e pedestais dourados de um tapete vermelho" fill placeholder="blur" quality={85} sizes="100vw" className="object-cover opacity-55" />
           </div>
           <div className="absolute inset-0 bg-gradient-to-b from-[#0E0B0C] via-[#0E0B0C]/30 to-[#0E0B0C]" />
           <Reveal className="relative max-w-3xl mx-auto px-4 py-32 md:py-44 text-center">
