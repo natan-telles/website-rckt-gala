@@ -61,6 +61,41 @@ export const RESERVATION_MINUTES = 30;
 /** Cartão: parcelas máximas (juros por conta do comprador, direto no Mercado Pago) */
 export const CARD_MAX_INSTALLMENTS = 2;
 
+/**
+ * Como o ingresso se apresenta (e-mail, PDF, assunto) conforme o acesso.
+ * Evita que um ingresso só do Rocket Day pareça ser da Gala.
+ */
+export function ticketBranding(access: TicketAccess) {
+  if (access === 'day') {
+    return {
+      title: 'ROCKET DAY',
+      name: DAY.name,
+      dateShort: DAY.dateShort,
+      tagline: 'Jogos, comunhão e louvor.',
+      seatLine: 'Sua vaga no Rocket Day está garantida',
+      closing: 'Nos vemos nos jogos',
+    };
+  }
+  if (access === 'both') {
+    return {
+      title: "ROCKET GALA 26' + ROCKET DAY",
+      name: `${GALA.name} + ${DAY.name}`,
+      dateShort: `${DAY.dateShort} e ${GALA.dateShort}`,
+      tagline: 'Duas datas, uma temporada.',
+      seatLine: 'Sua cadeira na plateia e sua vaga nos jogos estão reservadas',
+      closing: 'Nos vemos nas duas datas',
+    };
+  }
+  return {
+    title: BRAND.title,
+    name: GALA.name,
+    dateShort: GALA.dateShort,
+    tagline: BRAND.tagline,
+    seatLine: 'Sua cadeira na plateia está reservada',
+    closing: 'Nos vemos no tapete vermelho',
+  };
+}
+
 export const PAYMENT_METHOD_LABELS = {
   pix: { label: 'Pix', short: 'PIX' },
   card: { label: 'Cartão de crédito', short: 'CARTÃO' },

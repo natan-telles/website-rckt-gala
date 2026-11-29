@@ -1,7 +1,7 @@
 import { Resend } from 'resend';
 import QRCode from 'qrcode';
 import { logNotification, NotificationKind } from './log';
-import { ACCESS_LABELS, BRAND, DAY, GALA } from '@/lib/event';
+import { ACCESS_LABELS, BRAND, DAY, GALA, ticketBranding } from '@/lib/event';
 import type { PublicTicket, TicketKind } from '@/types/database';
 
 const resendApiKey = process.env.RESEND_API_KEY;
@@ -149,7 +149,7 @@ function escapeHtml(value: string) {
   return value.replace(/[&<>"']/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch] as string);
 }
 
-function layout({ title, kicker, heading, script, body }: { title: string; kicker: string; heading: string; script?: string; body: string }) {
+function layout({ title, kicker, heading, script, body, footerDate = GALA.dateShort }: { title: string; kicker: string; heading: string; script?: string; body: string; footerDate?: string }) {
   return `
 <!DOCTYPE html>
 <html lang="pt-BR">
@@ -177,7 +177,7 @@ function layout({ title, kicker, heading, script, body }: { title: string; kicke
           </tr>
           <tr>
             <td style="padding: 12px 20px; background-color: ${C.bg}; border-top: 1px solid ${C.border}; text-align: center; font-size: 9px; letter-spacing: 2px; text-transform: uppercase; color: ${C.dim};">
-              ${escapeHtml(BRAND.title)} · ${escapeHtml(GALA.dateShort)} · ${escapeHtml(BRAND.instagram)}
+              ${escapeHtml(heading)} · ${escapeHtml(footerDate)} · ${escapeHtml(BRAND.instagram)}
             </td>
           </tr>
         </table>
@@ -207,7 +207,7 @@ function eventInfoHtml(access: PublicTicket['access']) {
       <td style="padding: 10px 12px; border-left: 2px solid ${C.gold}; background-color: ${C.bg};">
         <div style="font-size: 9px; letter-spacing: 2px; text-transform: uppercase; color: ${C.gold};">Rocket Day</div>
         <div style="font-size: 12px; font-weight: 600; margin-top: 3px; color: ${C.ivory};">${DAY.weekday}, ${DAY.dateLabel} · ${DAY.timeLabel}</div>
-        <div style="font-size: 11px; color: ${C.muted}; margin-top: 2px;">${DAY.venue} · ${DAY.city}</div>
+        <div style="font-size: 11px; color: ${C.muted}; margin-top: 2px;">${DAY.venue} · ${DAY.address} · ${DAY.includes}</div>
       </td>
     </tr>`);
   }
@@ -249,17 +249,18 @@ function ticketCardHtml(ticket: PublicTicket, index: number, hasQr: boolean) {
   </table>`;
 }
 
-function getTicketEmailHtml({ name, tickets, kind = 'paid', receiptUrl, pdf, hasQr }: Omit<TicketEmailPayload, 'to'> & { hasQr: boolean }) {
+export function getTicketEmailHtml({ name, tickets, kind = 'paid', receiptUrl, pdf, hasQr }: Omit<TicketEmailPayload, 'to'> & { hasQr: boolean }) {
   const isCourtesy = kind === 'courtesy';
   const isVolunteer = kind === 'volunteer';
   const plural = tickets.length > 1;
+  const brand = ticketBranding(tickets[0]?.access ?? 'gala');
   const intro = isVolunteer
-    ? `Este é o seu <strong style="color: ${C.ivory};">acesso de voluntário</strong> à ${BRAND.name}. Apresente o QR Code abaixo na portaria. Vale também mostrar só o código.`
+    ? `Este é o seu <strong style="color: ${C.ivory};">acesso de voluntário</strong> ao ${brand.name}. Apresente o QR Code abaixo na portaria. Vale também mostrar só o código.`
     : isCourtesy
-      ? `Você é nosso <strong style="color: ${C.ivory};">convidado especial</strong> na ${BRAND.name}. Apresente o QR Code abaixo na portaria. Vale também mostrar só o código.`
+      ? `Você é nosso <strong style="color: ${C.ivory};">convidado especial</strong> no ${brand.name}. Apresente o QR Code abaixo na portaria. Vale também mostrar só o código.`
       : plural
         ? `Pagamento confirmado. Abaixo estão os <strong style="color: ${C.ivory};">${tickets.length} ingressos</strong> da sua compra, um para cada convidado. Encaminhe para eles ou apresente tudo junto na portaria.`
-        : `Pagamento confirmado. Sua cadeira na plateia está reservada: apresente o QR Code abaixo na portaria. Vale também mostrar só o código.`;
+        : `Pagamento confirmado. ${brand.seatLine}: apresente o QR Code abaixo na portaria. Vale também mostrar só o código.`;
 
   const body = `
     <p style="font-size: 14px; margin: 0 0 12px 0; color: ${C.ivory};">Olá, <strong>${escapeHtml(name)}</strong>.</p>
@@ -275,15 +276,16 @@ function getTicketEmailHtml({ name, tickets, kind = 'paid', receiptUrl, pdf, has
     ${eventInfoHtml(tickets[0]?.access ?? 'gala')}
     ${receiptUrl ? `<p style="font-size: 11px; margin: 12px 0 0 0;"><a href="${receiptUrl}" style="color: ${C.gold}; text-decoration: underline;">Ver comprovante de pagamento &rarr;</a></p>` : ''}
     ${goldLine}
-    <p style="font-size: 10px; line-height: 1.5; margin: 0; color: ${C.dim};">Você está recebendo este e-mail referente aos seus ingressos da ${escapeHtml(BRAND.name)}. Dúvidas: responda este e-mail ou chame no Instagram ${escapeHtml(BRAND.instagram)}.</p>
+    <p style="font-size: 10px; line-height: 1.5; margin: 0; color: ${C.dim};">Você está recebendo este e-mail referente aos seus ingressos do ${escapeHtml(brand.name)}. Dúvidas: responda este e-mail ou chame no Instagram ${escapeHtml(BRAND.instagram)}.</p>
   `;
 
   return layout({
-    title: `Ingresso confirmado · ${BRAND.title}`,
+    title: `Ingresso confirmado · ${brand.title}`,
     kicker: BRAND.organizer,
-    heading: BRAND.title,
-    script: isVolunteer ? 'Equipe do evento' : isCourtesy ? 'Convidado especial' : 'Nos vemos no tapete vermelho',
+    heading: brand.title,
+    script: isVolunteer ? 'Equipe do evento' : isCourtesy ? 'Convidado especial' : brand.closing,
     body,
+    footerDate: brand.dateShort,
   });
 }
 
@@ -306,13 +308,14 @@ async function buildQrAttachment(ticketCode: string, index: number): Promise<Ema
 
 export async function sendTicketEmail({ to, name, orderId, tickets, kind = 'paid', receiptUrl, pdf }: TicketEmailPayload): Promise<SendResult> {
   const plural = tickets.length > 1;
+  const brand = ticketBranding(tickets[0]?.access ?? 'gala');
   const subject = kind === 'volunteer'
-    ? `✨ Seu acesso de voluntário · ${BRAND.title} (${tickets[0]?.ticket_code ?? ''})`
+    ? `✨ Seu acesso de voluntário · ${brand.title} (${tickets[0]?.ticket_code ?? ''})`
     : kind === 'courtesy'
-      ? `✨ Seu convite · ${BRAND.title} (${tickets[0]?.ticket_code ?? ''})`
+      ? `✨ Seu convite · ${brand.title} (${tickets[0]?.ticket_code ?? ''})`
       : plural
-        ? `✨ Seus ${tickets.length} ingressos · ${BRAND.title}`
-        : `✨ Ingresso confirmado · ${BRAND.title} (${tickets[0]?.ticket_code ?? ''})`;
+        ? `✨ Seus ${tickets.length} ingressos · ${brand.title}`
+        : `✨ Ingresso confirmado · ${brand.title} (${tickets[0]?.ticket_code ?? ''})`;
 
   const qrs = await Promise.all(tickets.map((t, i) => buildQrAttachment(t.ticket_code, i)));
   const hasQr = qrs.every((q) => q !== null);

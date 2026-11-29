@@ -4,7 +4,7 @@ import { Document, Page, Text, View, Image, StyleSheet, Font, renderToBuffer } f
 import QRCode from 'qrcode';
 import type { PublicTicket, TicketAccess, TicketKind } from '@/types/database';
 import { TICKET_KINDS } from './kinds';
-import { ACCESS_LABELS, BRAND, DAY, GALA } from '@/lib/event';
+import { ACCESS_LABELS, BRAND, DAY, GALA, ticketBranding } from '@/lib/event';
 import { logNotification } from '@/lib/notifications/log';
 
 // Gera o PDF dos ingressos de um pedido: uma página por pessoa, com o mesmo QR Code
@@ -116,7 +116,7 @@ function EventBlock({ access }: { access: TicketAccess }) {
           <View style={styles.infoCol}>
             <Text style={styles.label}>ROCKET DAY</Text>
             <Text style={styles.infoValue}>{DAY.weekday} · {DAY.dateLabel}</Text>
-            <Text style={styles.infoSmall}>{DAY.timeLabel}</Text>
+            <Text style={styles.infoSmall}>{DAY.timeLabel} · {DAY.includes}</Text>
           </View>
           <View style={styles.infoCol}>
             <Text style={styles.label}>ONDE</Text>
@@ -131,18 +131,19 @@ function EventBlock({ access }: { access: TicketAccess }) {
 
 function TicketsDocument({ buyerName, buyerEmail, tickets, qrs }: TicketPdfInput & { qrs: string[] }) {
   return (
-    <Document title={`Ingressos · ${BRAND.title}`} author={BRAND.name} subject="Ingresso">
+    <Document title={`Ingressos · ${ticketBranding(tickets[0]?.access ?? 'gala').title}`} author={BRAND.organizer} subject="Ingresso">
       {tickets.map((ticket, i) => {
         const isCourtesy = ticket.kind === 'courtesy';
         const isVolunteer = ticket.kind === 'volunteer';
         const badgeStyle = isVolunteer ? styles.badgeVolunteer : isCourtesy ? styles.badgeCourtesy : styles.badgePaid;
+        const brand = ticketBranding(ticket.access);
         return (
           <Page key={ticket.ticket_code} size={[420, 760]} style={styles.page}>
             <View style={styles.card}>
               <View style={styles.header}>
                 <Text style={styles.headerKicker}>{BRAND.organizer.toUpperCase()}</Text>
-                <Text style={styles.headerTitle}>{BRAND.title}</Text>
-                <Text style={styles.headerScript}>{isVolunteer ? 'Equipe do evento' : isCourtesy ? 'Convidado especial' : BRAND.tagline}</Text>
+                <Text style={styles.headerTitle}>{brand.title}</Text>
+                <Text style={styles.headerScript}>{isVolunteer ? 'Equipe do evento' : isCourtesy ? 'Convidado especial' : brand.tagline}</Text>
               </View>
 
               <View style={styles.body}>
@@ -176,7 +177,7 @@ function TicketsDocument({ buyerName, buyerEmail, tickets, qrs }: TicketPdfInput
               </View>
 
               <View style={styles.footer}>
-                <Text style={styles.footerText}>{BRAND.title} · {BRAND.instagram.toUpperCase()}</Text>
+                <Text style={styles.footerText}>{brand.title} · {BRAND.instagram.toUpperCase()}</Text>
               </View>
             </View>
           </Page>

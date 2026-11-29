@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { Loader2, ArrowRight, AlertCircle, CheckCircle2, Clock, Printer } from 'lucide-react';
 import type { OrderSummary } from '@/app/api/checkout/route';
 import { formatPrice } from '@/lib/payments/format';
-import { ACCESS_LABELS, BRAND } from '@/lib/event';
+import { ACCESS_LABELS, ticketBranding } from '@/lib/event';
 import { PixPayment, PixData } from './PixPayment';
 import { TicketsList } from './TicketsList';
 import { RocketTrophyIcon } from './RocketTrophyIcon';
@@ -50,12 +50,13 @@ export function OrderPanel({ orderId, justPaid = false }: { orderId: string; jus
   }
 
   const isPaid = summary?.status === 'paid' || summary?.status === 'duplicate';
+  const brand = ticketBranding(summary?.access ?? 'gala');
 
   return (
     <div className="w-full max-w-4xl">
       <div className="flex items-center justify-center gap-3 mb-8">
         <RocketTrophyIcon className="w-5 h-8" color="#C9A45C" />
-        <span className="font-label text-[9px] text-[#C9A45C]">{BRAND.title} · Pedido</span>
+        <span className="font-label text-[9px] text-[#C9A45C]">{brand.title} · Pedido</span>
       </div>
 
       {error && (
@@ -70,7 +71,7 @@ export function OrderPanel({ orderId, justPaid = false }: { orderId: string; jus
           <div className="text-center mb-10">
             <CheckCircle2 className="w-8 h-8 text-[#C9A45C] mx-auto mb-4" />
             <h1 className="font-display text-2xl sm:text-3xl">{summary.tickets.length > 1 ? 'Ingressos confirmados' : 'Ingresso confirmado'}</h1>
-            <p className="font-script text-3xl text-[#C9A45C] mt-3">Nos vemos no tapete vermelho.</p>
+            <p className="font-script text-3xl text-[#C9A45C] mt-3">{brand.closing}.</p>
             <p className="text-xs text-[#B8ADA0] mt-5 leading-loose max-w-md mx-auto font-light">
               {summary.buyerEmail ? `Enviamos tudo para ${summary.buyerEmail}. ` : ''}
               Salve o QR Code (ou o PDF do e-mail) e apresente na portaria. {summary.tickets.length > 1 ? 'Encaminhe o ingresso de cada convidado.' : ''}
