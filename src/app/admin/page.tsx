@@ -1,13 +1,13 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, ChevronDown, Download, FileDown, Gift, Mail, MoreHorizontal, Pencil, RefreshCw, Search, Trash2, UserCheck, XCircle } from 'lucide-react';
 import { AdminShell } from '@/components/AdminShell';
 import { adminFetch } from '@/lib/admin-session';
 import { formatPrice } from '@/lib/payments/format';
 import { ACCESS_LABELS, PAYMENT_METHOD_LABELS } from '@/lib/event';
 import { TICKET_KINDS } from '@/lib/tickets/kinds';
-import type { AdminOrder } from '@/app/api/admin/orders/route';
+import type { AdminOrder, AdminOrdersResponse, AdminStats } from '@/app/api/admin/orders/route';
 import type { OrderStatus, TicketAccess, Ticket } from '@/types/database';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
@@ -24,6 +24,7 @@ const STATUS_LABELS: Record<OrderStatus, { label: string; color: string }> = {
   expired: { label: 'Expirado', color: 'text-[#B8ADA0] border-[#2A1A1C] bg-[#0E0B0C]' },
   cancelled: { label: 'Cancelado', color: 'text-red-300 border-red-500/40 bg-red-950/30' },
   duplicate: { label: 'Duplicado', color: 'text-fuchsia-300 border-fuchsia-500/40 bg-fuchsia-950/30' },
+  refunded: { label: 'Estornado', color: 'text-orange-300 border-orange-500/40 bg-orange-950/30' },
 };
 
 const STATUS_FILTERS: Array<{ value: StatusFilter; label: string }> = [
@@ -33,7 +34,21 @@ const STATUS_FILTERS: Array<{ value: StatusFilter; label: string }> = [
   { value: 'expired', label: 'Expirados' },
   { value: 'cancelled', label: 'Cancelados' },
   { value: 'duplicate', label: 'Duplicados' },
+  { value: 'refunded', label: 'Estornados' },
 ];
+
+const PAGE_SIZE = 100;
+const SEARCH_DEBOUNCE_MS = 350;
+
+function ordersQuery(status: StatusFilter, search: string, before?: string | null, exportAll = false) {
+  const params = new URLSearchParams();
+  if (status !== 'all') params.set('status', status);
+  if (search.trim()) params.set('q', search.trim());
+  if (before) params.set('before', before);
+  if (exportAll) params.set('export', '1');
+  const qs = params.toString();
+  return `/api/admin/orders${qs ? `?${qs}` : ''}`;
+}
 
 function formatDate(iso: string | null) {
   if (!iso) return '—';
@@ -71,7 +86,10 @@ export default function AdminPage() {
 
 function OrdersPanel({ password }: { password: string }) {
   const [orders, setOrders] = useState<AdminOrder[]>([]);
+  const [stats, setStats] = useState<AdminStats | null>(null);
+  const [nextBefore, setNextBefore] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [search, setSearch] = useState('');
@@ -81,26 +99,52 @@ function OrdersPanel({ password }: { password: string }) {
   const [showCourtesy, setShowCourtesy] = useState(false);
   const [showTools, setShowTools] = useState(false);
 
+  // Filtro e busca rodam no banco (admin_search_orders), 100 pedidos por página
   const load = useCallback(
     () =>
-      adminFetch<{ data?: AdminOrder[] }>(password, '/api/admin/orders').then((json) => {
+      adminFetch<AdminOrdersResponse>(password, ordersQuery(status, search)).then((json) => {
         if (json.success && json.data) {
           setOrders(json.data);
+          setNextBefore(json.nextBefore ?? null);
+          if (json.stats) setStats(json.stats);
           setError(null);
         } else setError(json.error ?? 'Erro ao carregar pedidos.');
         setLoading(false);
       }),
-    [password]
+    [password, status, search]
   );
+
+  const loadMore = async () => {
+    if (!nextBefore || loadingMore) return;
+    setLoadingMore(true);
+    const json = await adminFetch<AdminOrdersResponse>(password, ordersQuery(status, search, nextBefore));
+    setLoadingMore(false);
+    if (json.success && json.data) {
+      setOrders((prev) => [...prev, ...(json.data ?? [])]);
+      setNextBefore(json.nextBefore ?? null);
+    } else setError(json.error ?? 'Erro ao carregar mais pedidos.');
+  };
 
   const refresh = () => {
     setLoading(true);
     void load();
   };
 
+  // Digitação na busca espera um instante antes de consultar o servidor
   useEffect(() => {
-    void load();
+    const timer = setTimeout(() => void load(), SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
   }, [load]);
+
+  // Tudo que o filtro atual alcança (sem paginação): para os CSVs
+  const fetchAllForExport = async () => {
+    const json = await adminFetch<AdminOrdersResponse>(password, ordersQuery(status, search, null, true));
+    if (!json.success || !json.data) {
+      notify(false, json.error ?? 'Erro ao exportar.');
+      return null;
+    }
+    return json.data;
+  };
 
   const notify = (ok: boolean, text: string) => {
     setFeedback({ ok, text });
@@ -155,41 +199,12 @@ function OrdersPanel({ password }: { password: string }) {
     }
   };
 
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    const digits = q.replace(/\D/g, '');
-    return orders.filter((o) => {
-      if (status !== 'all' && o.status !== status) return false;
-      if (!q) return true;
-      return (
-        o.buyer_name.toLowerCase().includes(q) ||
-        (o.buyer_email ?? '').includes(q) ||
-        (digits.length >= 4 && (o.buyer_phone ?? '').includes(digits)) ||
-        o.attendee_names.some((n) => n.toLowerCase().includes(q)) ||
-        o.tickets.some((t) => t.ticket_code.toLowerCase().includes(q) || t.attendee_name.toLowerCase().includes(q)) ||
-        o.id.startsWith(q)
-      );
-    });
-  }, [orders, search, status]);
-
-  const stats = useMemo(() => {
-    const paid = orders.filter((o) => o.status === 'paid');
-    const tickets = paid.flatMap((o) => o.tickets.filter((t) => t.status === 'issued'));
-    return {
-      paidOrders: paid.filter((o) => o.kind === 'paid').length,
-      pending: orders.filter((o) => o.status === 'pending').length,
-      revenue: paid.filter((o) => o.kind === 'paid').reduce((s, o) => s + (o.paid_amount_cents ?? o.amount_cents), 0),
-      tickets: tickets.length,
-      gala: tickets.filter((t) => t.access !== 'day').length,
-      day: tickets.filter((t) => t.access !== 'gala').length,
-      courtesy: tickets.filter((t) => t.kind !== 'paid').length,
-    };
-  }, [orders]);
-
-  const exportOrders = () => {
+  const exportOrders = async () => {
+    const all = await fetchAllForExport();
+    if (!all) return;
     const rows = [
       ['Data', 'Status', 'Tipo', 'Comprador', 'WhatsApp', 'E-mail', 'Idade', 'Instagram', 'Ingresso', 'Acesso', 'Qtd', 'Pagamento', 'Valor', 'Pago em', 'Códigos', 'Convidados', 'Origem', 'Obs'],
-      ...orders.map((o) => [
+      ...all.map((o) => [
         formatDate(o.created_at), STATUS_LABELS[o.status].label, TICKET_KINDS[o.kind].short, o.buyer_name, formatPhone(o.buyer_phone), o.buyer_email ?? '', o.age ?? '', o.instagram ?? '',
         o.product_name ?? '', ACCESS_LABELS[o.access].short, o.quantity, PAYMENT_METHOD_LABELS[o.payment_method ?? 'pix'].label, (o.paid_amount_cents ?? o.amount_cents) / 100, formatDate(o.paid_at),
         o.tickets.map((t) => t.ticket_code).join(' '), o.attendee_names.join(' | '), o.source, o.notes ?? '',
@@ -198,9 +213,11 @@ function OrdersPanel({ password }: { password: string }) {
     downloadCsv(`rocket-gala-pedidos-${new Date().toISOString().slice(0, 10)}.csv`, rows);
   };
 
-  const exportCheckinList = (event: 'gala' | 'day') => {
+  const exportCheckinList = async (event: 'gala' | 'day') => {
+    const all = await fetchAllForExport();
+    if (!all) return;
     const rows = [['Convidado', 'Código', 'Tipo', 'Acesso', 'Comprador', 'WhatsApp', 'Check-in']];
-    for (const o of orders.filter((x) => x.status === 'paid')) {
+    for (const o of all.filter((x) => x.status === 'paid')) {
       for (const t of o.tickets.filter((x) => x.status === 'issued' && (x.access === 'both' || x.access === event))) {
         rows.push([t.attendee_name, t.ticket_code, TICKET_KINDS[t.kind].short, ACCESS_LABELS[t.access].short, o.buyer_name, formatPhone(o.buyer_phone), formatDate(event === 'gala' ? t.checkin_gala_at : t.checkin_day_at)]);
       }
@@ -214,13 +231,13 @@ function OrdersPanel({ password }: { password: string }) {
       {/* RESUMO */}
       <section className="-mx-4 px-4 md:mx-0 md:px-0 flex md:grid md:grid-cols-4 lg:grid-cols-7 gap-2 overflow-x-auto md:overflow-visible snap-x snap-mandatory no-scrollbar">
         {[
-          ['Pedidos pagos', String(stats.paidOrders), 'text-emerald-400'],
-          ['Receita', formatPrice(stats.revenue), 'text-[#C9A45C]'],
-          ['Ingressos válidos', String(stats.tickets), 'text-[#F3ECE2]'],
-          ['Acesso Gala', String(stats.gala), 'text-[#F3ECE2]'],
-          ['Acesso Day', String(stats.day), 'text-[#F3ECE2]'],
-          ['Cortesias/equipe', String(stats.courtesy), 'text-[#F3ECE2]'],
-          ['Pix pendentes', String(stats.pending), 'text-amber-300'],
+          ['Pedidos pagos', stats ? String(stats.paidOrders) : '—', 'text-emerald-400'],
+          ['Receita', stats ? formatPrice(stats.revenue) : '—', 'text-[#C9A45C]'],
+          ['Ingressos válidos', stats ? String(stats.tickets) : '—', 'text-[#F3ECE2]'],
+          ['Acesso Gala', stats ? String(stats.gala) : '—', 'text-[#F3ECE2]'],
+          ['Acesso Day', stats ? String(stats.day) : '—', 'text-[#F3ECE2]'],
+          ['Cortesias/equipe', stats ? String(stats.courtesy) : '—', 'text-[#F3ECE2]'],
+          ['Pagamentos pendentes', stats ? String(stats.pending) : '—', 'text-amber-300'],
         ].map(([label, value, color]) => (
           <div key={label} className="gala-frame--thin bg-[#160F10] p-3 min-w-[8.5rem] md:min-w-0 snap-start shrink-0 md:shrink">
             <span className="font-label text-[7px] text-[#7A6F66] block whitespace-nowrap">{label}</span>
@@ -244,9 +261,9 @@ function OrdersPanel({ password }: { password: string }) {
           <span className="hidden lg:inline">/ voluntário</span>
         </Button>
         <div className="hidden md:flex items-center gap-2">
-          <Button variant="outline" size="sm" onClick={exportOrders} className="gap-2"><Download className="size-3.5" /> Exportar pedidos (CSV)</Button>
-          <Button variant="outline" size="sm" onClick={() => exportCheckinList('gala')} className="gap-2"><FileDown className="size-3.5" /> Lista check-in Gala</Button>
-          <Button variant="outline" size="sm" onClick={() => exportCheckinList('day')} className="gap-2"><FileDown className="size-3.5" /> Lista check-in Day</Button>
+          <Button variant="outline" size="sm" onClick={() => void exportOrders()} className="gap-2"><Download className="size-3.5" /> Exportar pedidos (CSV)</Button>
+          <Button variant="outline" size="sm" onClick={() => void exportCheckinList('gala')} className="gap-2"><FileDown className="size-3.5" /> Lista check-in Gala</Button>
+          <Button variant="outline" size="sm" onClick={() => void exportCheckinList('day')} className="gap-2"><FileDown className="size-3.5" /> Lista check-in Day</Button>
           <Button variant="outline" size="sm" onClick={() => setShowTools(true)} className="gap-2"><Mail className="size-3.5" /> E-mail: teste &amp; cota</Button>
         </div>
         <DropdownMenu>
@@ -255,9 +272,9 @@ function OrdersPanel({ password }: { password: string }) {
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start">
             <DropdownMenuLabel>Exportar</DropdownMenuLabel>
-            <DropdownMenuItem onSelect={exportOrders}><Download /> Pedidos (CSV)</DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => exportCheckinList('gala')}><FileDown /> Lista check-in Gala</DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => exportCheckinList('day')}><FileDown /> Lista check-in Day</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => void exportOrders()}><Download /> Pedidos (CSV)</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => void exportCheckinList('gala')}><FileDown /> Lista check-in Gala</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => void exportCheckinList('day')}><FileDown /> Lista check-in Day</DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={() => setShowTools(true)}><Mail /> E-mail: teste &amp; cota</DropdownMenuItem>
           </DropdownMenuContent>
@@ -329,8 +346,10 @@ function OrdersPanel({ password }: { password: string }) {
 
       {/* LISTA */}
       <section className="space-y-2">
-        <p className="font-label text-[8px] text-[#7A6F66]">{filtered.length} de {orders.length} pedidos</p>
-        {filtered.map((order) => {
+        <p className="font-label text-[8px] text-[#7A6F66]">
+          {loading ? 'Carregando...' : `${orders.length}${nextBefore ? '+' : ''} ${orders.length === 1 ? 'pedido' : 'pedidos'}${stats ? ` · ${stats.total} no total` : ''}`}
+        </p>
+        {orders.map((order) => {
           const open = expanded === order.id;
           const st = STATUS_LABELS[order.status];
           return (
@@ -423,6 +442,9 @@ function OrdersPanel({ password }: { password: string }) {
                         <Button variant="ghost" size="sm" onClick={() => void runAction(order.id, 'delete', {}, `Excluir o pedido de ${order.buyer_name}?`)} className="gap-1.5 border border-[#2A1A1C] hover:border-red-500/40 hover:text-red-300"><Trash2 className="size-3" /> Excluir</Button>
                       </>
                     )}
+                    {order.status === 'refunded' && (
+                      <p className="col-span-2 sm:col-span-1 text-[10px] text-orange-300 self-center">Estornado no gateway{order.refunded_at ? ` em ${formatDate(order.refunded_at)}` : ''}: ingressos cancelados.</p>
+                    )}
                     {order.status === 'cancelled' && order.kind === 'paid' && (
                       <Button variant="ghost" size="sm" onClick={() => void runAction(order.id, 'delete', {}, `Excluir definitivamente o pedido de ${order.buyer_name}?`)} className="gap-1.5 border border-[#2A1A1C] hover:border-red-500/40 hover:text-red-300"><Trash2 className="size-3" /> Excluir</Button>
                     )}
@@ -443,7 +465,15 @@ function OrdersPanel({ password }: { password: string }) {
             </article>
           );
         })}
-        {!loading && !filtered.length && <p className="text-xs text-[#7A6F66] py-8 text-center">Nenhum pedido encontrado.</p>}
+        {!loading && !orders.length && <p className="text-xs text-[#7A6F66] py-8 text-center">Nenhum pedido encontrado.</p>}
+        {nextBefore && (
+          <div className="flex justify-center pt-2">
+            <Button variant="outline" size="sm" onClick={() => void loadMore()} disabled={loadingMore} className="gap-2">
+              {loadingMore ? <RefreshCw className="size-3.5 animate-spin" /> : <ChevronDown className="size-3.5" />}
+              {loadingMore ? 'Carregando...' : `Carregar mais ${PAGE_SIZE}`}
+            </Button>
+          </div>
+        )}
       </section>
     </div>
   );

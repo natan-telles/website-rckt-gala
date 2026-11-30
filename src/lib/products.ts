@@ -1,6 +1,7 @@
 import type { PublicProduct, TicketProduct } from '@/types/database';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { isSupabaseConfigured } from '@/lib/payments';
+import { expireStaleOrders } from '@/lib/payments/service';
 
 // ==============================================================================
 // Catálogo de ingressos. A fonte da verdade é a tabela ticket_products (editável
@@ -84,6 +85,8 @@ export async function listPublicProducts(): Promise<PublicProduct[]> {
   if (!isSupabaseConfigured()) return FALLBACK_PRODUCTS;
 
   const supabase = createAdminClient();
+  // Reservas vencidas liberam vaga antes de calcular a disponibilidade
+  await expireStaleOrders();
   const { data, error } = await supabase
     .from('ticket_products')
     .select('*')

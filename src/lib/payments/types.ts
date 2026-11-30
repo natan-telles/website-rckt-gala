@@ -29,7 +29,7 @@ export interface CreateCheckoutResult {
 // Identificação de um pagamento recebida via webhook, URL de retorno ou polling.
 // Nunca é confiável por si só: sempre passa por verifyPayment.
 export interface PaymentReference {
-  orderId: string | null; // nosso payment_orders.id, quando o gateway informa
+  orderId: string | null; // nosso orders.id, quando o gateway informa
   transactionId: string;
   providerRef: string | null;
   receiptUrl: string | null;
@@ -43,6 +43,10 @@ export interface VerifiedPayment {
   amountCents: number;
   paidAmountCents: number;
   captureMethod: string | null;
+  /** true quando o gateway estornou ou houve chargeback: o pedido deixa de valer */
+  reversed?: boolean;
+  /** Status bruto do gateway, para log */
+  rawStatus?: string | null;
 }
 
 export interface WebhookRequest {
@@ -53,11 +57,10 @@ export interface WebhookRequest {
 
 export interface PaymentProvider {
   name: string;
-  // InfinitePay só notifica pagamentos aprovados: "não pago" é atraso e pede reenvio.
-  // Mercado Pago notifica toda mudança de status: "não pago" é normal.
-  retryWebhookWhenNotPaid: boolean;
   createCheckout(input: CreateCheckoutInput): Promise<CreateCheckoutResult>;
   verifyPayment(ref: PaymentReference): Promise<VerifiedPayment>;
+  /** Cancela uma cobrança ainda não paga (troca de Pix por cartão e vice-versa). Melhor esforço. */
+  cancelCheckout?(input: { providerRef: string; paymentMethod: 'pix' | 'card' }): Promise<void>;
   isAuthenticWebhook?(req: WebhookRequest): boolean;
   // null = notificação que não é de pagamento (ignorada)
   parseWebhook(req: WebhookRequest): PaymentReference | null;

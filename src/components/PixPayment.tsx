@@ -12,7 +12,9 @@ export interface PixData {
   expiresAt: string;
 }
 
-const POLL_INTERVAL_MS = 5_000;
+// O servidor só consulta o gateway a cada 30 s por pedido; entre uma e outra o polling
+// resolve no banco (webhook pode ter chegado). Aba oculta não consulta.
+const POLL_INTERVAL_MS = 6_000;
 
 function formatRemaining(ms: number) {
   const total = Math.max(0, Math.floor(ms / 1000));
@@ -48,6 +50,11 @@ export function PixPayment({ pix, onExpired }: { pix: PixData; onExpired: () => 
     let timer: ReturnType<typeof setTimeout>;
 
     const check = async () => {
+      if (document.visibilityState === 'hidden') {
+        // Volta a consultar quando a pessoa retornar do app do banco
+        if (!cancelled) timer = setTimeout(check, POLL_INTERVAL_MS);
+        return;
+      }
       try {
         const res = await fetch('/api/checkout/confirm', {
           method: 'POST',
@@ -67,10 +74,20 @@ export function PixPayment({ pix, onExpired }: { pix: PixData; onExpired: () => 
       if (!cancelled) timer = setTimeout(check, POLL_INTERVAL_MS);
     };
 
+    // Ao voltar para a aba (depois de pagar no app do banco), consulta na hora
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && !cancelled) {
+        clearTimeout(timer);
+        void check();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+
     timer = setTimeout(check, POLL_INTERVAL_MS);
     return () => {
       cancelled = true;
       clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onVisible);
     };
   }, [expired, pix.paymentId, pix.orderId, returnQuery, router]);
 

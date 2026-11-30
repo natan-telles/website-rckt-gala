@@ -1,106 +1,57 @@
-# Deploy na Vercel — Rocket Gala 26'
+# Deploy — Rocket Gala 26'
 
-Passo a passo do primeiro deploy e do que precisa ser conectado depois.
-Tudo aqui parte do princípio de que o site já roda localmente com `rodar.bat`.
+O site está no ar em **https://www.rcktservice.stream**, hospedado na Vercel (projeto `website-rckt-gala`),
+ligado ao GitHub `natan-telles/website-rckt-gala`. Todo push no `main` vira deploy em ~2 min.
 
-## 1. Subir o código para o GitHub
+## Rotina de atualização
 
-**Com GitHub Desktop** (mais simples):
-1. *File → Add local repository* → escolher a pasta `website-rckt-day-gala`.
-   Se ele disser que a pasta não é um repositório, clique em *create a repository* ali mesmo.
-2. *Publish repository* → nome `website-rckt-day-gala`, marcar **Keep this code private** → *Publish*.
-3. Toda alteração futura: escrever um resumo no campo de commit → *Commit to main* → *Push origin*.
+1. Commit + push no `main` (GitHub Desktop ou `git push`).
+2. Acompanhe em vercel.com → *Deployments*. Se o build falhar, o site anterior continua no ar.
+3. Mudou o banco? Rode a migration nova em `supabase/migrations/` no SQL Editor **antes** do push.
 
-**Pela linha de comando** (na pasta do projeto):
-```bash
-git init
-git add .
-git commit -m "Rocket Gala 26' - primeiro deploy"
-git branch -M main
-git remote add origin https://github.com/SEU-USUARIO/website-rckt-day-gala.git
-git push -u origin main
-```
-
-> O `.gitignore` já deixa `.env.local` e `node_modules` de fora. Nunca suba o `.env.local`.
-
-## 2. Criar o projeto na Vercel
-
-1. vercel.com → *Add New… → Project* → *Import* o repositório `website-rckt-day-gala`.
-2. Framework: **Next.js** (detectado sozinho). Build command e output: deixar o padrão.
-3. Antes de clicar em *Deploy*, abrir **Environment Variables** e colar as variáveis abaixo.
-4. *Deploy*. O primeiro build leva 2–3 min. A URL provisória é algo como `website-rckt-day-gala.vercel.app`.
-
-### Variáveis de ambiente (Production)
-
-Copie do seu `.env.local`, trocando só o que está marcado.
+## Variáveis de ambiente (Vercel → Settings → Environment Variables)
 
 | Variável | Valor | Obs. |
 |---|---|---|
-| `NEXT_PUBLIC_SUPABASE_URL` | igual ao local | |
-| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | igual ao local | |
-| `SUPABASE_SERVICE_ROLE_KEY` | igual ao local | secreta |
-| `SUPABASE_SCHEMA` | `rckt_gala` | |
-| `NEXT_PUBLIC_APP_URL` | `https://gala.rcktservice.stream` | o domínio final (passo 3). Enquanto não tiver domínio, use a URL `.vercel.app` |
-| `APP_URL` | mesmo valor acima | lido em runtime, não exige rebuild |
+| `NEXT_PUBLIC_SUPABASE_URL` | URL do projeto Supabase | |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | anon key | |
+| `SUPABASE_SERVICE_ROLE_KEY` | service role | secreta, só no servidor |
+| `SUPABASE_SCHEMA` | `rckt_gala` | vazio = `public` |
+| `NEXT_PUBLIC_APP_URL` | `https://www.rcktservice.stream` | fixada no build: mudou → *Redeploy* |
+| `APP_URL` | `https://www.rcktservice.stream` | lida em runtime (links de e-mail, webhook) |
 | `PAYMENT_PROVIDER` | `mercadopago` | |
-| `PAYMENT_WEBHOOK_TOKEN` | igual ao local | o mesmo que vai no `?token=` do webhook |
-| `MERCADO_PAGO_ACCESS_TOKEN` | **token de produção** | não o de teste |
-| `MERCADO_PAGO_WEBHOOK_SECRET` | assinatura do webhook de produção | passo 4 |
+| `PAYMENT_WEBHOOK_TOKEN` | valor aleatório | o mesmo que vai no `?token=` do webhook |
+| `MERCADO_PAGO_ACCESS_TOKEN` | token de **produção** | |
+| `MERCADO_PAGO_WEBHOOK_SECRET` | assinatura do webhook | painel do Mercado Pago |
 | `MERCADO_PAGO_TEST_MODE` | `false` | |
-| `RESEND_API_KEY` | igual ao local | |
-| `EMAIL_FROM` | `Rocket Gala <ingressos@SEU-DOMINIO>` | domínio verificado no Resend |
-| `ADMIN_PASSWORD` | senha forte | diferente da do Baile |
-| `ADMIN_CHECKIN_PASSWORD` | senha da portaria | opcional |
+| `RESEND_API_KEY` | chave do Resend | domínio do `EMAIL_FROM` verificado |
+| `EMAIL_FROM` | `Rocket Gala <ingressos@...>` | |
+| `ADMIN_PASSWORD` | senha forte | **obrigatória**: sem ela o painel não abre em produção |
+| `ADMIN_CHECKIN_PASSWORD` | senha da portaria | opcional, só valida ingressos |
 
-Dica: na Vercel dá pra colar o `.env.local` inteiro de uma vez — o campo de variáveis aceita
-várias linhas `CHAVE=valor` e separa sozinho.
+## Webhook do Mercado Pago
 
-## 3. Domínio
+- mercadopago.com.br/developers → *Suas integrações* → aplicação → *Webhooks* → modo **Produção**.
+- URL: `https://www.rcktservice.stream/api/webhooks/mercadopago?token=<PAYMENT_WEBHOOK_TOKEN>`
+- Eventos: **Order** (Pix) e **Pagamentos** (cartão). A assinatura secreta vai em `MERCADO_PAGO_WEBHOOK_SECRET`.
+- Estornos e chargebacks chegam pelo mesmo webhook e cancelam o pedido e os ingressos automaticamente.
+- Sem webhook o site ainda confirma por consulta (polling), mas só a cada 30 s por pedido.
 
-1. Projeto na Vercel → *Settings → Domains* → *Add* → `gala.rcktservice.stream`.
-2. A Vercel mostra um registro **CNAME** (`gala` → `cname.vercel-dns.com`). Crie esse registro
-   onde o DNS de `rcktservice.stream` é gerenciado (o mesmo lugar onde o Baile foi configurado).
-3. Em alguns minutos o cadeado (HTTPS) aparece sozinho.
-4. Atualize `NEXT_PUBLIC_APP_URL` e `APP_URL` para `https://gala.rcktservice.stream` e faça um
-   *Redeploy* (Deployments → ⋯ → Redeploy) para o `NEXT_PUBLIC_` entrar no build.
+## Cartão (Checkout Pro)
 
-## 4. Webhook do Mercado Pago (produção)
-
-1. mercadopago.com.br/developers → *Suas integrações* → aplicação **Rocket Gala** → *Webhooks*.
-2. Modo **Produção** → URL:
-   `https://gala.rcktservice.stream/api/webhooks/mercadopago?token=SEU_PAYMENT_WEBHOOK_TOKEN`
-3. Eventos: **Order** (API Orders — Pix) **e Pagamentos** (Checkout Pro — cartão). Salvar.
-4. Copiar a **Assinatura secreta** → `MERCADO_PAGO_WEBHOOK_SECRET` na Vercel → Redeploy.
-5. Testar: comprar um ingresso de verdade (o mais barato, R$ 29,90) e conferir que o e-mail chega.
-   Depois cancele/estorne no painel do Mercado Pago se quiser.
-
-Mesmo sem o webhook o site confirma o pagamento por consulta (polling); o webhook só deixa
-a confirmação instantânea e cobre quem fecha a aba antes de pagar.
-
-### Cartão (Checkout Pro)
-
-- O site manda o comprador para a página do Mercado Pago e ele volta para `/pagamento/retorno`.
 - Parcelas: `CARD_MAX_INSTALLMENTS` em `src/lib/event.ts` (hoje 2x, juros por conta do comprador).
 - Preço no cartão: campo "Preço no cartão" em `/admin/products` (vazio = o ingresso só aceita Pix).
-- Em *Seu Negócio → Custos → Pagamento on-line*, escolha receber o cartão **na hora** (taxa 4,98%).
-- Banco já existente: rode `supabase/migrations/2026-11-28-cartao.rckt_gala.sql` uma vez.
+- Em *Seu Negócio → Custos → Pagamento on-line*, escolha receber o cartão **na hora**.
 
-## 5. Resend (e-mail)
+## Checklist antes de divulgar um lote novo
 
-- *Domains*: o domínio do `EMAIL_FROM` precisa estar **Verified**. Se for o mesmo do Baile, já está.
-- Teste pelo painel admin: `/admin` → aba de notificações → *Enviar e-mail de teste*.
-
-## 6. Checklist antes de divulgar
-
-- [ ] `/admin/products` lista os 4 ingressos e os preços certos
-- [ ] Compra real de teste do Rocket Day (R$ 29,90) → Pix pago → e-mail com QR + PDF chegou
-- [ ] `/admin/checkin` lê o QR do ingresso de teste (usar a câmera do celular)
-- [ ] Trocar as 3 fotos placeholder em `public/img/gala/` (clima-01/02/03.jpg)
-- [ ] Preencher o que ainda está "a confirmar": local do Rocket Day, política de troca, idade mínima
-- [ ] `ADMIN_PASSWORD` diferente da do Baile
+- [ ] `/admin/products` com nomes, preços Pix/cartão e limites certos
+- [ ] Compra real do ingresso mais barato → Pix pago → e-mail com QR + PDF chegou
+- [ ] `/admin/checkin` lê o QR do ingresso de teste e bloqueia a segunda leitura
+- [ ] Pontos "a confirmar" em `src/lib/event.ts` e no FAQ (`src/app/page.tsx`) preenchidos
 - [ ] Link do site no Instagram `@rocketsjc` e no grupo do WhatsApp
 
-## Depois do deploy
+## Primeiro deploy (referência)
 
-Qualquer mudança: commit + push → a Vercel faz o deploy sozinha em ~2 min.
-Variáveis de ambiente mudam em *Settings → Environment Variables* (as `NEXT_PUBLIC_*` exigem Redeploy).
+Importar o repositório na Vercel (framework Next.js, build padrão), colar as variáveis acima, *Deploy*.
+Domínio: *Settings → Domains → Add* → registro CNAME apontando para `cname.vercel-dns.com`.

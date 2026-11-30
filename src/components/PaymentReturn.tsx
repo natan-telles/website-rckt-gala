@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Loader2, AlertCircle } from 'lucide-react';
 
-type ConfirmStatus = 'confirmed' | 'already_confirmed' | 'duplicate' | 'not_paid' | 'amount_mismatch' | 'not_found';
+type ConfirmStatus = 'confirmed' | 'already_confirmed' | 'duplicate' | 'not_paid' | 'reversed' | 'amount_mismatch' | 'not_found';
 
 const POLL_INTERVAL_MS = 5_000;
 const MAX_ATTEMPTS = 12;

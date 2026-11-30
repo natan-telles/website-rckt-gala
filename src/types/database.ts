@@ -4,7 +4,8 @@
 export type TicketAccess = 'gala' | 'day' | 'both';
 /** paid = comprado no site; courtesy/volunteer = emitido pelo admin sem pagamento */
 export type TicketKind = 'paid' | 'courtesy' | 'volunteer';
-export type OrderStatus = 'pending' | 'paid' | 'expired' | 'cancelled' | 'duplicate';
+/** refunded = estorno/chargeback no gateway: ingressos cancelados */
+export type OrderStatus = 'pending' | 'paid' | 'expired' | 'cancelled' | 'duplicate' | 'refunded';
 export type TicketStatus = 'issued' | 'cancelled';
 /** Evento sendo validado na portaria */
 export type EventKey = 'gala' | 'day';
@@ -57,6 +58,9 @@ export interface Order {
   capture_method: string | null;
   receipt_url: string | null;
   paid_at: string | null;
+  /** Última consulta ao gateway feita pelo polling (limita chamadas ao Mercado Pago) */
+  gateway_checked_at: string | null;
+  refunded_at: string | null;
   notes: string | null;
 }
 

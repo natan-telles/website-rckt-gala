@@ -12,6 +12,9 @@ interface CreateOrderResult {
   error?: string;
   expected?: number;
   reused?: boolean;
+  /** Cobrança anterior quando o comprador trocou Pix <-> cartão (cancelada no gateway) */
+  previous_provider_ref?: string | null;
+  previous_payment_method?: PaymentMethod | null;
   order_id: string;
   amount_cents: number;
   reserved_until: string;
@@ -207,6 +210,17 @@ export async function POST(req: NextRequest) {
     }
 
     const base = { orderId: order.order_id, amountCents: order.amount_cents };
+
+    // Trocou de Pix para cartão (ou vice-versa): cancela a cobrança antiga para o
+    // comprador não conseguir pagar as duas. Melhor esforço: se falhar, confirm_payment
+    // ainda marca o segundo pagamento como 'duplicate' para estorno manual.
+    if (order.previous_provider_ref && order.previous_payment_method && provider.cancelCheckout) {
+      try {
+        await provider.cancelCheckout({ providerRef: order.previous_provider_ref, paymentMethod: order.previous_payment_method });
+      } catch (err) {
+        console.warn(`[CHECKOUT] Não cancelou a cobrança antiga ${order.previous_provider_ref} do pedido ${order.order_id}:`, err);
+      }
+    }
 
     if (order.checkout_url) {
       return NextResponse.json({ success: true, data: { ...base, checkoutUrl: order.checkout_url } });

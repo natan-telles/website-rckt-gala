@@ -25,6 +25,7 @@ export type ConfirmStatus =
   | 'already_confirmed'  // notificação repetida
   | 'duplicate'          // pedido pago duas vezes: estornar manualmente
   | 'not_paid'           // gateway ainda não confirma o pagamento
+  | 'reversed'           // estorno/chargeback: pedido e ingressos revogados
   | 'amount_mismatch'    // valor pago menor que o do pedido
   | 'not_found';
 
@@ -32,6 +33,8 @@ export interface ConfirmResult {
   status: ConfirmStatus;
   orderId?: string | null;
   tickets?: PublicTicket[];
+  /** true quando a consulta ao gateway foi pulada por limite de frequência */
+  throttled?: boolean;
   issued?: {
     orderId: string;
     name: string;
@@ -39,6 +42,26 @@ export interface ConfirmResult {
     access: TicketAccess;
     receiptUrl: string | null;
   };
+}
+
+export interface ConfirmOptions {
+  /**
+   * Intervalo mínimo entre consultas ao gateway para o mesmo pedido (polling da tela).
+   * 0 = sempre consulta (webhook). Padrão: 30 s.
+   */
+  throttleMs?: number;
+}
+
+const DEFAULT_THROTTLE_MS = 30_000;
+
+interface RevokeRpcResult {
+  success: boolean;
+  error?: string;
+  already_revoked?: boolean;
+  order_id?: string;
+  buyer_name?: string;
+  buyer_email?: string | null;
+  codes?: string[];
 }
 
 export interface ConfirmRpcResult {
@@ -57,19 +80,27 @@ export interface ConfirmRpcResult {
 // e emite os ingressos de forma atômica e idempotente.
 export async function confirmOrderPayment(
   ref: PaymentReference,
-  provider: PaymentProvider = getPaymentProvider()
+  provider: PaymentProvider = getPaymentProvider(),
+  options: ConfirmOptions = {}
 ): Promise<ConfirmResult> {
   if (ref.orderId && !isUuid(ref.orderId)) return { status: 'not_found' };
 
   const supabase = createAdminClient();
+  const throttleMs = options.throttleMs ?? DEFAULT_THROTTLE_MS;
 
-  // Atalho para notificações repetidas: evita consultar o gateway de novo
+  // Antes de bater no gateway, olha o banco: pedido já fechado, reserva vencida
+  // ou consulta recente demais resolvem sem gastar chamada do Mercado Pago.
   if (ref.orderId) {
-    const already = await getSettledOrder(ref.orderId);
-    if (already) return already;
+    const local = await resolveLocally(ref.orderId, throttleMs);
+    if (local) return local;
   }
 
   const verified = await provider.verifyPayment(ref);
+
+  if (!verified.paid && verified.reversed) {
+    return revokeReversedPayment(verified.orderId ?? ref.orderId, ref.transactionId, verified.rawStatus ?? 'reversed');
+  }
+
   if (!verified.paid) return { status: 'not_paid', orderId: ref.orderId };
 
   // O pedido vem da resposta do gateway; se a referência também trouxe um, precisam bater
@@ -150,31 +181,85 @@ export async function settleOrder(input: {
   };
 }
 
-async function getSettledOrder(orderId: string): Promise<ConfirmResult | null> {
+// Resolve pelo banco quando dá: pedido fechado, reserva vencida ou consulta recente.
+// Devolve null quando o gateway precisa ser consultado (e já registra a consulta).
+async function resolveLocally(orderId: string, throttleMs: number): Promise<ConfirmResult | null> {
   const supabase = createAdminClient();
 
   const { data: order, error } = await supabase
     .from('orders')
-    .select('id, status')
+    .select('id, status, reserved_until, gateway_checked_at')
     .eq('id', orderId)
     .maybeSingle();
 
   if (error) throw new Error(error.message);
   if (!order) return { status: 'not_found' };
-  if (order.status !== 'paid' && order.status !== 'duplicate') return null;
 
-  const { data: tickets } = await supabase
-    .from('tickets')
-    .select('attendee_name, ticket_code, access')
-    .eq('order_id', orderId)
-    .order('created_at', { ascending: true })
-    .returns<PublicTicket[]>();
+  if (order.status === 'paid' || order.status === 'duplicate') {
+    const { data: tickets } = await supabase
+      .from('tickets')
+      .select('attendee_name, ticket_code, access')
+      .eq('order_id', orderId)
+      .eq('status', 'issued')
+      .order('created_at', { ascending: true })
+      .returns<PublicTicket[]>();
+    return { status: order.status === 'paid' ? 'already_confirmed' : 'duplicate', orderId, tickets: tickets ?? [] };
+  }
 
-  return {
-    status: order.status === 'paid' ? 'already_confirmed' : 'duplicate',
-    orderId,
-    tickets: tickets ?? [],
-  };
+  if (order.status === 'refunded') return { status: 'reversed', orderId };
+
+  if (throttleMs <= 0) return null;
+
+  // Cancelado ou expirado: o Pix/preferência já venceu no gateway, não há o que consultar
+  const expired = order.reserved_until ? Date.parse(order.reserved_until) <= Date.now() : false;
+  if (order.status !== 'pending' || expired) return { status: 'not_paid', orderId, throttled: true };
+
+  const lastCheck = order.gateway_checked_at ? Date.parse(order.gateway_checked_at) : 0;
+  if (Date.now() - lastCheck < throttleMs) return { status: 'not_paid', orderId, throttled: true };
+
+  await supabase.from('orders').update({ gateway_checked_at: new Date().toISOString() }).eq('id', orderId);
+  return null;
+}
+
+// Estorno ou chargeback confirmado no gateway: revoga pedido e ingressos (idempotente)
+async function revokeReversedPayment(orderId: string | null, transactionId: string, reason: string): Promise<ConfirmResult> {
+  if (!orderId || !isUuid(orderId)) return { status: 'not_found' };
+
+  const supabase = createAdminClient();
+  const { data, error } = await supabase.rpc('revoke_payment', {
+    p_order_id: orderId,
+    p_reason: reason,
+    p_transaction_id: transactionId,
+  });
+  if (error) throw new Error(error.message);
+
+  const result = data as RevokeRpcResult | null;
+  if (!result?.success) {
+    // Pedido nunca chegou a ser pago (ex.: Pix cancelado antes de pagar): nada a revogar
+    return result?.error === 'order_not_found' ? { status: 'not_found' } : { status: 'not_paid', orderId };
+  }
+
+  if (!result.already_revoked) {
+    await logNotification({
+      level: 'warn',
+      kind: 'order',
+      message: `ESTORNO no gateway (${reason}): pedido de ${result.buyer_name ?? orderId} revogado, ingressos ${(result.codes ?? []).join(', ') || 'nenhum'} cancelados.`,
+      orderId,
+      email: result.buyer_email ?? null,
+      meta: { transactionId, reason, codes: result.codes },
+    });
+  }
+
+  return { status: 'reversed', orderId };
+}
+
+/** Marca reservas vencidas como expiradas (chamada pelas listagens do admin e do site) */
+export async function expireStaleOrders() {
+  try {
+    await createAdminClient().rpc('expire_stale_orders');
+  } catch (err) {
+    console.warn('[PAGAMENTO] expire_stale_orders falhou:', err);
+  }
 }
 
 // Envia os ingressos por e-mail apenas na primeira confirmação

@@ -2,13 +2,15 @@ import { Resend } from 'resend';
 import QRCode from 'qrcode';
 import { logNotification, NotificationKind } from './log';
 import { ACCESS_LABELS, BRAND, DAY, GALA, ticketBranding } from '@/lib/event';
+import { getAppUrl } from '@/lib/app-url';
 import type { PublicTicket, TicketKind } from '@/types/database';
 
 const resendApiKey = process.env.RESEND_API_KEY;
 const resend = resendApiKey ? new Resend(resendApiKey) : null;
 const emailFrom = process.env.EMAIL_FROM || 'Rocket Gala <onboarding@resend.dev>';
-const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
-const unsubscribeApiUrl = `${appUrl}/api/unsubscribe`;
+// URL pública lida em runtime (APP_URL > NEXT_PUBLIC_APP_URL), igual ao resto do site
+const appUrl = () => getAppUrl();
+const unsubscribeApiUrl = () => `${appUrl()}/api/unsubscribe`;
 
 export interface SendResult {
   success: boolean;
@@ -79,7 +81,7 @@ async function deliver(ctx: DeliverContext): Promise<SendResult> {
       subject: ctx.subject,
       html: ctx.html,
       headers: {
-        'List-Unsubscribe': `<${unsubscribeApiUrl}>`,
+        'List-Unsubscribe': `<${unsubscribeApiUrl()}>`,
         'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
       },
       attachments: ctx.attachments,
@@ -269,7 +271,7 @@ export function getTicketEmailHtml({ name, tickets, kind = 'paid', receiptUrl, p
     ${tickets.map((t, i) => ticketCardHtml(t, i, hasQr)).join('')}
     ${
       hasQr
-        ? `<p style="font-size: 10px; line-height: 1.5; margin: 0 0 16px 0; text-align: center; color: ${C.dim};">Não está vendo as imagens? Abra o PDF anexo ou consulte seus ingressos em <a href="${appUrl}" style="color: ${C.gold}; text-decoration: underline;">${appUrl.replace(/^https?:\/\//, '')}</a> pelo seu e-mail ou WhatsApp.</p>`
+        ? `<p style="font-size: 10px; line-height: 1.5; margin: 0 0 16px 0; text-align: center; color: ${C.dim};">Não está vendo as imagens? Abra o PDF anexo ou consulte seus ingressos em <a href="${appUrl()}" style="color: ${C.gold}; text-decoration: underline;">${appUrl().replace(/^https?:\/\//, '')}</a> pelo seu e-mail ou WhatsApp.</p>`
         : ''
     }
     ${goldLine}

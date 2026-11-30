@@ -35,13 +35,14 @@ npm run build        # só quando mexer em config, cache ou rotas
 | `src/app/pagamento/retorno` | Volta do Checkout Pro (cartão). Componente `PaymentReturn`. |
 | `src/app/admin/*` | Painel: pedidos, `products` (preços/lotes), `checkin` (leitor QR), `analytics`, `logs`. Shell em `AdminShell`/`AdminNavTabs`. |
 | `src/app/api/checkout` | Cria pedido + cobrança. `confirm/` = polling que confirma o pagamento. |
-| `src/app/api/webhooks/{mercadopago,infinitepay}` | Webhooks. Validam assinatura e chamam `confirmPayment` do service. |
-| `src/app/api/admin/*` | Rotas do painel. Auth pelo header `x-admin-password` (`lib/admin-auth.ts`). |
-| `src/app/api/{products,orders/lookup,unsubscribe}` | Públicas: catálogo, "meus ingressos", descadastro. |
+| `src/app/api/webhooks/mercadopago` | Webhook assinado. Chama `confirmOrderPayment` sem throttle; estorno/chargeback vira `revoke_payment`. |
+| `src/app/api/admin/*` | Rotas do painel. Auth pelo header `x-admin-password` (`lib/admin-auth.ts`). `orders` pagina e filtra via SQL (`admin_search_orders`). |
+| `src/app/api/{products,orders/lookup,unsubscribe}` | Públicas: catálogo, "meus ingressos" (nunca devolve códigos; POST reenvia ao e-mail do cadastro), descadastro (mantido por entregabilidade). |
+| `src/lib/rate-limit.ts` | Limite de tentativas em memória por IP/pedido (login, lookup, polling). Aproximado na Vercel, suficiente para o evento. |
 | `src/lib/event.ts` | **Fonte única** de datas, endereços, marca, idade mínima, parcelas, `ticketBranding()`. |
 | `src/lib/products.ts` | Catálogo fixo usado só sem Supabase (modo demo). |
-| `src/lib/payments/service.ts` | Orquestra confirmação: verifica no gateway → `confirm_payment` SQL → e-mail + PDF. |
-| `src/lib/payments/mercadopago.ts` | Pix (Orders API) e cartão (Checkout Pro), assinatura de webhook. |
+| `src/lib/payments/service.ts` | Orquestra confirmação: resolve pelo banco quando dá (pago, vencido, consulta < 30 s) → gateway → `confirm_payment` ou `revoke_payment` SQL → e-mail + PDF. |
+| `src/lib/payments/mercadopago.ts` | Pix (Orders API) e cartão (Checkout Pro), assinatura de webhook, detecção de estorno, `cancelCheckout` na troca de método. |
 | `src/lib/notifications/email.ts` | Templates de e-mail. `log.ts` audita envios, `usage.ts` cota do Resend. |
 | `src/lib/tickets/pdf.tsx` | PDF dos ingressos (uma página por pessoa). `kinds.ts` = cores/prefixos por tipo. |
 | `src/lib/admin-auth.ts` / `admin-session.ts` | Servidor: `admin` vs `checkin`. Cliente: senha no sessionStorage. |
@@ -68,18 +69,19 @@ npm run build        # só quando mexer em config, cache ou rotas
 ## Modelo de dados em 6 linhas
 
 - `ticket_products`: o que está à venda. `quantity` = pessoas por compra, `access` = gala | day | both, `capacity` + `sales_end_at` = lote, `card_price_cents` null = só Pix.
-- `orders`: uma compra. `status` pending → paid | expired | cancelled | duplicate. `kind` paid | courtesy | volunteer. `payment_method` pix | card.
+- `orders`: uma compra. `status` pending → paid | expired | cancelled | duplicate | refunded. `kind` paid | courtesy | volunteer. `payment_method` pix | card. `gateway_checked_at` limita o polling.
 - `tickets`: um por pessoa. `ticket_code` com prefixo RG- / RD- / RG-C- / RG-V-. Dois check-ins: `checkin_gala_at`, `checkin_day_at`.
 - `notification_logs`: auditoria de e-mails.
-- Funções SQL atômicas: `create_order` (reserva 30 min), `confirm_payment` (idempotente), `issue_courtesy_ticket`, `check_in_ticket`.
+- Funções SQL atômicas: `create_order` (reserva 30 min), `confirm_payment` (idempotente), `revoke_payment` (estorno), `expire_stale_orders`, `issue_courtesy_ticket`, `check_in_ticket`. Painel: `admin_stats`, `admin_search_orders`, `analytics_summary`.
 - Fluxo: `create_order` → cobrança no gateway → webhook **ou** polling → `confirmPayment` (service) → `confirm_payment` (SQL) → e-mail com QR + PDF.
 
 ## Regras e armadilhas (leia antes de editar)
 
 1. **Next 16 difere do que você conhece.** Antes de mexer em roteamento, cache, `use cache`, `next/font` ou `images`, leia o doc correspondente em `node_modules/next/dist/docs/`. Não chute API.
-2. **Dois schemas SQL são espelhos.** Qualquer mudança em `schema.sql` tem que ir também em `schema.rckt_gala.sql` (prefixo `rckt_gala.` em vez de `public.`) e virar uma migration idempotente em `supabase/migrations/` para o banco de produção.
+2. **Dois schemas SQL são espelhos.** Edite `schema.rckt_gala.sql` e gere `schema.sql` dele (troque `rckt_gala` por `public`, remova o cabeçalho do schema e a seção 13, `search_path = public, public` vira `public`). Toda mudança vira uma migration idempotente em `supabase/migrations/` para o banco de produção, que o usuário roda à mão no SQL Editor.
 3. **Service Role nunca chega ao browser.** Tudo que toca Supabase vive em route handlers ou Server Components. Componentes `'use client'` só chamam `/api/*`.
-4. **Pagamento: o gateway é a fonte da verdade.** Nunca marque pedido como pago a partir de webhook, URL de retorno ou polling sem `verifyPayment` no gateway. Valor pago menor que o pedido = `amount_mismatch`.
+4. **Pagamento: o gateway é a fonte da verdade.** Nunca marque pedido como pago a partir de webhook, URL de retorno ou polling sem `verifyPayment` no gateway. Valor pago menor que o pedido = `amount_mismatch`. O polling consulta o gateway no máximo a cada 30 s por pedido (`gateway_checked_at`); o webhook passa `throttleMs: 0`.
+4b. **Códigos de ingresso nunca saem por rota pública sem o link do pedido.** A busca "Meus ingressos" só devolve status; os QR vão por e-mail. O `/pedido/<uuid>` é a única página que mostra códigos.
 5. **React Compiler no lint**: nada de `setState` síncrono dentro de `useEffect`. Use `.then`, `key` para resetar, inicializador preguiçoso ou `useSyncExternalStore`.
 6. **Textos do evento não ficam hardcoded** em componentes, e-mail ou PDF: importe de `lib/event.ts`. Ingresso só do Day não pode parecer da Gala (`ticketBranding`).
 7. **Não commite** `.env*` (exceto `.env.example`), `public/img/gala/WhatsApp*`, nem chaves em texto.
@@ -101,3 +103,13 @@ npm run build        # só quando mexer em config, cache ou rotas
 2. Comprar o ingresso mais barato → Pix aprovado sozinho → `/pedido/<id>` mostra QR → e-mail no console (sem `RESEND_API_KEY`) ou na caixa.
 3. `/admin/checkin` lê o QR e bloqueia a segunda leitura no mesmo evento.
 4. Webhook local: ngrok (`allowedDevOrigins` já libera) e URL `/api/webhooks/mercadopago?token=...`.
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->

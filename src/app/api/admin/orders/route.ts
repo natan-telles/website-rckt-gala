@@ -4,14 +4,40 @@ import { isSupabaseConfigured } from '@/lib/payments';
 import { checkAdminAuth } from '@/lib/admin-auth';
 import { isUuid, notifyTicketsIssued, settleOrder } from '@/lib/payments/service';
 import { logNotification } from '@/lib/notifications/log';
-import type { Order, Ticket } from '@/types/database';
+import type { Order, OrderStatus, Ticket } from '@/types/database';
 
 export interface AdminOrder extends Order {
   product_name: string | null;
   tickets: Ticket[];
 }
 
-// Lista todos os pedidos com seus ingressos (mais recentes primeiro)
+export interface AdminStats {
+  paidOrders: number;
+  pending: number;
+  revenue: number;
+  tickets: number;
+  gala: number;
+  day: number;
+  courtesy: number;
+  total: number;
+}
+
+export interface AdminOrdersResponse {
+  success: boolean;
+  error?: string;
+  data?: AdminOrder[];
+  stats?: AdminStats;
+  /** created_at do último pedido da página: passe em ?before= para a próxima */
+  nextBefore?: string | null;
+  hasMore?: boolean;
+}
+
+const PAGE_SIZE = 100;
+const EXPORT_LIMIT = 5000;
+const STATUSES: OrderStatus[] = ['pending', 'paid', 'expired', 'cancelled', 'duplicate', 'refunded'];
+
+// Lista pedidos com ingressos, filtrados e paginados no banco (admin_search_orders).
+//   ?status=paid|pending|...   ?q=texto   ?before=<created_at do último>   ?export=1 (tudo, para CSV)
 export async function GET(req: NextRequest) {
   if (!checkAdminAuth(req)) {
     return NextResponse.json({ success: false, error: 'Não autorizado' }, { status: 401 });
@@ -20,34 +46,47 @@ export async function GET(req: NextRequest) {
     return NextResponse.json({ success: false, error: 'Supabase não está configurado. Preencha o .env.local.' }, { status: 500 });
   }
 
+  const params = req.nextUrl.searchParams;
+  const statusParam = params.get('status') ?? 'all';
+  const status = STATUSES.includes(statusParam as OrderStatus) ? statusParam : 'all';
+  const q = (params.get('q') ?? '').trim().slice(0, 100) || null;
+  const before = params.get('before');
+  const isExport = params.get('export') === '1';
+  const limit = isExport ? EXPORT_LIMIT : PAGE_SIZE;
+
   const supabase = createAdminClient();
-  const [ordersRes, ticketsRes] = await Promise.all([
-    supabase.from('orders').select('*, ticket_products(name)').order('created_at', { ascending: false }).limit(2000),
-    supabase.from('tickets').select('*').order('created_at', { ascending: true }).limit(5000),
+  const [ordersRes, statsRes] = await Promise.all([
+    supabase.rpc('admin_search_orders', {
+      p_status: status,
+      p_q: q,
+      p_before: before && !Number.isNaN(Date.parse(before)) ? before : null,
+      p_limit: limit + 1,
+    }),
+    before || isExport ? Promise.resolve({ data: null, error: null }) : supabase.rpc('admin_stats'),
   ]);
 
-  const error = ordersRes.error || ticketsRes.error;
+  const error = ordersRes.error || statsRes.error;
   if (error) {
-    const hint = /relation .* does not exist/.test(error.message) ? ' Rode o supabase/schema.sql no SQL Editor do Supabase.' : '';
+    const hint = /admin_search_orders|admin_stats/.test(error.message)
+      ? ' Rode a migração supabase/migrations/2026-11-30-revisao.rckt_gala.sql no SQL Editor.'
+      : /relation .* does not exist/.test(error.message)
+        ? ' Rode o supabase/schema.sql no SQL Editor do Supabase.'
+        : '';
     return NextResponse.json({ success: false, error: error.message + hint }, { status: 500 });
   }
 
-  const ticketsByOrder = new Map<string, Ticket[]>();
-  for (const t of (ticketsRes.data ?? []) as Ticket[]) {
-    const list = ticketsByOrder.get(t.order_id) ?? [];
-    list.push(t);
-    ticketsByOrder.set(t.order_id, list);
-  }
+  const rows = (ordersRes.data ?? []) as AdminOrder[];
+  const hasMore = rows.length > limit;
+  const data = hasMore ? rows.slice(0, limit) : rows;
 
-  const now = Date.now();
-  const data: AdminOrder[] = (ordersRes.data ?? []).map((row) => {
-    const { ticket_products, ...order } = row as Order & { ticket_products: { name: string } | null };
-    // Reserva vencida ainda marcada como pending: mostra como expirada
-    const status = order.status === 'pending' && order.reserved_until && Date.parse(order.reserved_until) <= now ? 'expired' : order.status;
-    return { ...order, status, product_name: ticket_products?.name ?? null, tickets: ticketsByOrder.get(order.id) ?? [] };
-  });
-
-  return NextResponse.json({ success: true, data });
+  const response: AdminOrdersResponse = {
+    success: true,
+    data,
+    stats: (statsRes.data as AdminStats | null) ?? undefined,
+    nextBefore: hasMore ? data[data.length - 1]?.created_at ?? null : null,
+    hasMore,
+  };
+  return NextResponse.json(response);
 }
 
 type Action = 'approve' | 'cancel' | 'delete' | 'note' | 'cancel_ticket' | 'restore_ticket' | 'rename_ticket';
@@ -91,7 +130,8 @@ export async function POST(req: NextRequest) {
     switch (action) {
       case 'approve': {
         // Pagamento recebido por fora (Pix manual, dinheiro): emite os ingressos sem gateway
-        if (order.status === 'paid') return NextResponse.json({ success: false, error: 'Este pedido já está pago.' }, { status: 409 });
+        if (order.status === 'paid' || order.status === 'duplicate') return NextResponse.json({ success: false, error: 'Este pedido já está pago.' }, { status: 409 });
+        if (order.status === 'refunded') return NextResponse.json({ success: false, error: 'Este pedido foi estornado. Crie um pedido novo.' }, { status: 409 });
         const result = await settleOrder({
           orderId,
           transactionId: `MANUAL-${Date.now()}`,
@@ -118,7 +158,7 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ success: true });
       }
       case 'delete': {
-        if (order.status === 'paid') return NextResponse.json({ success: false, error: 'Pedido pago não pode ser excluído: cancele-o.' }, { status: 409 });
+        if (order.status === 'paid' || order.status === 'duplicate') return NextResponse.json({ success: false, error: 'Pedido pago não pode ser excluído: cancele-o.' }, { status: 409 });
         const { error } = await supabase.from('orders').delete().eq('id', orderId);
         if (error) return NextResponse.json({ success: false, error: error.message }, { status: 500 });
         return NextResponse.json({ success: true });

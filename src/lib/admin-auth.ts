@@ -1,3 +1,4 @@
+import { timingSafeEqual } from 'crypto';
 import type { NextRequest } from 'next/server';
 
 /**
@@ -8,19 +9,37 @@ import type { NextRequest } from 'next/server';
  */
 export type AdminRole = 'admin' | 'checkin';
 
-function adminPassword() {
-  return process.env.ADMIN_PASSWORD || 'admin123';
+const DEV_FALLBACK_PASSWORD = 'admin123';
+
+// Em produção a senha é obrigatória: sem ela o painel não abre (em vez de aceitar "admin123").
+function adminPassword(): string | null {
+  const configured = process.env.ADMIN_PASSWORD?.trim();
+  if (configured) return configured;
+  if (process.env.NODE_ENV === 'production') {
+    console.error('[ADMIN] ADMIN_PASSWORD não configurada: painel bloqueado.');
+    return null;
+  }
+  return DEV_FALLBACK_PASSWORD;
 }
 
-function checkinPassword() {
-  return process.env.ADMIN_CHECKIN_PASSWORD || null;
+function checkinPassword(): string | null {
+  return process.env.ADMIN_CHECKIN_PASSWORD?.trim() || null;
+}
+
+// Comparação em tempo constante: o tempo de resposta não revela quantos caracteres bateram
+function safeEquals(a: string, b: string) {
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) return false;
+  return timingSafeEqual(bufA, bufB);
 }
 
 export function resolveRole(password: string | null | undefined): AdminRole | null {
   if (!password) return null;
-  if (password === adminPassword()) return 'admin';
+  const admin = adminPassword();
+  if (admin && safeEquals(password, admin)) return 'admin';
   const checkin = checkinPassword();
-  if (checkin && password === checkin) return 'checkin';
+  if (checkin && safeEquals(password, checkin)) return 'checkin';
   return null;
 }
 

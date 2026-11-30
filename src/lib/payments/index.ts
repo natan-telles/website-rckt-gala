@@ -1,13 +1,11 @@
-import { infinitePayProvider } from './infinitepay';
 import { mercadoPagoProvider } from './mercadopago';
 import { PaymentProvider } from './types';
 
 const providers: Record<string, PaymentProvider> = {
-  infinitepay: infinitePayProvider,
   mercadopago: mercadoPagoProvider,
 };
 
-export function getPaymentProvider(name = process.env.PAYMENT_PROVIDER || 'infinitepay') {
+export function getPaymentProvider(name = process.env.PAYMENT_PROVIDER || 'mercadopago') {
   const provider = providers[name];
   if (!provider) {
     throw new Error(`Gateway de pagamento "${name}" não implementado.`);

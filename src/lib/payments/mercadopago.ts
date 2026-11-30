@@ -26,7 +26,7 @@ function toCents(value: unknown) {
   return Number.isFinite(amount) ? Math.round(amount * 100) : 0;
 }
 
-async function request(method: 'GET' | 'POST', path: string, body?: unknown, idempotencyKey?: string) {
+async function request(method: 'GET' | 'POST' | 'PUT', path: string, body?: unknown, idempotencyKey?: string) {
   const res = await fetch(`${API_URL}${path}`, {
     method,
     headers: {
@@ -155,7 +155,9 @@ async function verifyCardPayment(ref: PaymentReference) {
   }
 
   const payment = res.data;
-  const paid = payment?.status === 'approved';
+  const status = asString(payment?.status);
+  const statusDetail = asString(payment?.status_detail);
+  const paid = status === 'approved';
   const details = payment?.transaction_details as Record<string, unknown> | undefined;
   const installments = Number(payment?.installments) || 1;
   const typeId = asString(payment?.payment_type_id) ?? 'card';
@@ -167,12 +169,44 @@ async function verifyCardPayment(ref: PaymentReference) {
     amountCents: paid ? toCents(payment?.transaction_amount) : 0,
     paidAmountCents: paid ? toCents(details?.total_paid_amount ?? payment?.transaction_amount) : 0,
     captureMethod: paid ? `${typeId}${installments > 1 ? ` ${installments}x` : ''}` : 'card',
+    reversed: isReversed(status, statusDetail),
+    rawStatus: [status, statusDetail].filter(Boolean).join('/') || null,
   };
+}
+
+// Estorno (total ou parcial) ou chargeback: o pedido deixa de valer
+function isReversed(status: string | null, statusDetail: string | null) {
+  const s = `${status ?? ''} ${statusDetail ?? ''}`.toLowerCase();
+  return /refund|charged?_?back|chargeback/.test(s);
+}
+
+// Cancela uma preferência do Checkout Pro ainda não paga (expira na hora)
+async function cancelCardCheckout(preferenceId: string) {
+  const now = new Date();
+  const res = await request('PUT', `/checkout/preferences/${encodeURIComponent(preferenceId)}`, {
+    expires: true,
+    expiration_date_from: isoWithOffset(new Date(now.getTime() - 60_000)),
+    expiration_date_to: isoWithOffset(now),
+  });
+  if (!res.ok) throw new Error(`Mercado Pago PUT /checkout/preferences respondeu ${res.status}: ${res.text.slice(0, 300)}`);
+}
+
+// Cancela uma order Pix ainda não paga (o QR deixa de aceitar pagamento)
+async function cancelPixOrder(mpOrderId: string) {
+  const res = await request('POST', `/v1/orders/${encodeURIComponent(mpOrderId)}/cancel`, undefined, `cancel-${mpOrderId}`);
+  // 409/400 = já paga, já cancelada ou expirada: nada a fazer
+  if (!res.ok && res.status !== 409 && res.status !== 400 && res.status !== 404) {
+    throw new Error(`Mercado Pago /v1/orders/${mpOrderId}/cancel respondeu ${res.status}: ${res.text.slice(0, 300)}`);
+  }
 }
 
 export const mercadoPagoProvider: PaymentProvider = {
   name: 'mercadopago',
-  retryWebhookWhenNotPaid: false,
+
+  async cancelCheckout({ providerRef, paymentMethod }) {
+    if (paymentMethod === 'card') return cancelCardCheckout(providerRef);
+    return cancelPixOrder(providerRef);
+  },
 
   async createCheckout({ orderId, amountCents, customer, expiresInMinutes, paymentMethod = 'pix', maxInstallments = 1, description, redirectUrl, webhookUrl }) {
     const amount = (amountCents / 100).toFixed(2);
@@ -241,7 +275,9 @@ export const mercadoPagoProvider: PaymentProvider = {
 
     const order = res.data;
     const payment = firstPayment(order);
-    const paid = order?.status === 'processed' && order?.status_detail === 'accredited';
+    const status = asString(order?.status);
+    const statusDetail = asString(order?.status_detail);
+    const paid = status === 'processed' && statusDetail === 'accredited';
 
     return {
       paid,
@@ -249,6 +285,8 @@ export const mercadoPagoProvider: PaymentProvider = {
       amountCents: paid ? toCents(order?.total_paid_amount ?? payment?.paid_amount ?? order?.total_amount) : 0,
       paidAmountCents: paid ? toCents(order?.total_paid_amount ?? payment?.paid_amount ?? order?.total_amount) : 0,
       captureMethod: asString((payment?.payment_method as Record<string, unknown> | undefined)?.id) ?? 'pix',
+      reversed: isReversed(status, statusDetail) || isReversed(asString(payment?.status), asString(payment?.status_detail)),
+      rawStatus: [status, statusDetail].filter(Boolean).join('/') || null,
     };
   },
 

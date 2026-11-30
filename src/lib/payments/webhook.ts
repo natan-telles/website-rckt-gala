@@ -32,23 +32,26 @@ export async function handlePaymentWebhook(req: NextRequest, provider: PaymentPr
   }
 
   try {
-    const result = await confirmOrderPayment(ref, provider);
+    // Webhook nunca é limitado: é a fonte mais confiável de mudança de status
+    const result = await confirmOrderPayment(ref, provider, { throttleMs: 0 });
 
     switch (result.status) {
       case 'not_found':
         console.warn(`${tag} Pagamento ${ref.transactionId} sem pedido correspondente.`);
         return NextResponse.json({ success: true, status: 'not_found' });
       case 'not_paid':
-        return provider.retryWebhookWhenNotPaid
-          ? NextResponse.json({ success: false, error: 'not_paid' }, { status: 400 })
-          : NextResponse.json({ success: true, status: 'not_paid' });
+        // O Mercado Pago notifica toda mudança de status: "não pago" é normal, não pede reenvio
+        return NextResponse.json({ success: true, status: 'not_paid' });
+      case 'reversed':
+        console.warn(`${tag} Pagamento ${ref.transactionId} estornado: pedido ${result.orderId} revogado.`);
+        return NextResponse.json({ success: true, status: 'reversed' });
       default:
         after(() => notifyTicketsIssued(result));
         return NextResponse.json({ success: true, status: result.status });
     }
   } catch (err) {
     console.error(`${tag} Erro ao processar:`, err);
-    // 400: a InfinitePay só reenvia em 400; o Mercado Pago reenvia em qualquer não-2xx
-    return NextResponse.json({ success: false, error: 'internal_error' }, { status: 400 });
+    // Não-2xx: o Mercado Pago reenvia a notificação mais tarde
+    return NextResponse.json({ success: false, error: 'internal_error' }, { status: 500 });
   }
 }
