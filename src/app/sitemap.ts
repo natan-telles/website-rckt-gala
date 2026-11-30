@@ -1,6 +1,6 @@
 import type { MetadataRoute } from 'next';
-import { getAppUrl } from '@/lib/app-url';
+import { appUrlFromHeaders } from '@/lib/request-origin';
 
-export default function sitemap(): MetadataRoute.Sitemap {
-  return [{ url: `${getAppUrl()}/`, changeFrequency: 'weekly', priority: 1 }];
+export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
+  return [{ url: `${await appUrlFromHeaders()}/`, changeFrequency: 'weekly', priority: 1 }];
 }
