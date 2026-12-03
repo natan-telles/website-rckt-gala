@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse, after } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { isSupabaseConfigured } from '@/lib/payments';
+import { getPaymentProvider, isSupabaseConfigured } from '@/lib/payments';
 import { checkAdminAuth } from '@/lib/admin-auth';
-import { isUuid, notifyTicketsIssued, settleOrder } from '@/lib/payments/service';
+import { confirmOrderPayment, isUuid, notifyTicketsIssued, settleOrder, type ConfirmStatus } from '@/lib/payments/service';
 import { logNotification } from '@/lib/notifications/log';
 import type { Order, OrderStatus, Ticket } from '@/types/database';
 
@@ -89,7 +89,18 @@ export async function GET(req: NextRequest) {
   return NextResponse.json(response);
 }
 
-type Action = 'approve' | 'cancel' | 'delete' | 'note' | 'cancel_ticket' | 'restore_ticket' | 'rename_ticket';
+type Action = 'approve' | 'verify' | 'cancel' | 'delete' | 'note' | 'cancel_ticket' | 'restore_ticket' | 'rename_ticket';
+
+// Mensagem exibida no painel para cada resultado da consulta ao gateway
+const VERIFY_MESSAGES: Record<ConfirmStatus, string> = {
+  confirmed: 'Pagamento encontrado no gateway: pedido confirmado e ingressos emitidos. O e-mail está sendo enviado (confira em Logs se não chegar).',
+  already_confirmed: 'Este pedido já estava confirmado.',
+  duplicate: 'Pedido pago em duplicidade: estorne o segundo pagamento no gateway.',
+  not_paid: 'O gateway ainda não registra pagamento para esta cobrança.',
+  reversed: 'O gateway informa estorno ou chargeback: pedido e ingressos revogados.',
+  amount_mismatch: 'Valor pago no gateway é menor que o do pedido. Confira antes de aprovar manualmente.',
+  not_found: 'O gateway não reconhece esta cobrança (referência inválida ou de outra conta).',
+};
 
 // Ações do painel sobre um pedido/ingresso
 export async function POST(req: NextRequest) {
@@ -123,11 +134,49 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'Pedido inválido.' }, { status: 400 });
     }
 
-    const { data: order, error: orderError } = await supabase.from('orders').select('id, status, amount_cents, buyer_name, buyer_email, kind').eq('id', orderId).maybeSingle();
+    const { data: order, error: orderError } = await supabase.from('orders').select('id, status, amount_cents, buyer_name, buyer_email, kind, provider, provider_ref, payment_method').eq('id', orderId).maybeSingle();
     if (orderError) return NextResponse.json({ success: false, error: orderError.message }, { status: 500 });
     if (!order) return NextResponse.json({ success: false, error: 'Pedido não encontrado.' }, { status: 404 });
 
     switch (action) {
+      case 'verify': {
+        // Consulta a cobrança no gateway e confirma se estiver paga (recupera webhook perdido).
+        // Mesma trilha do webhook: verifyPayment no gateway → confirm_payment no banco → e-mail.
+        if (order.kind !== 'paid') return NextResponse.json({ success: false, error: 'Cortesias não passam pelo gateway.' }, { status: 409 });
+        if (!order.provider_ref) return NextResponse.json({ success: false, error: 'Este pedido não chegou a gerar cobrança no gateway.' }, { status: 409 });
+        if (order.payment_method === 'card') {
+          return NextResponse.json({ success: false, error: 'Cartão: a cobrança só pode ser conferida pelo retorno do Checkout Pro ou pelo webhook.' }, { status: 409 });
+        }
+        let provider;
+        try {
+          provider = getPaymentProvider(order.provider ?? undefined);
+        } catch {
+          return NextResponse.json({ success: false, error: `Gateway "${order.provider}" não está mais integrado: aprove manualmente após conferir no painel dele.` }, { status: 409 });
+        }
+        const result = await confirmOrderPayment(
+          { orderId, transactionId: order.provider_ref, providerRef: order.provider_ref, receiptUrl: null, captureMethod: 'pix' },
+          provider,
+          { throttleMs: 0 }
+        );
+        if (result.status === 'confirmed') {
+          await logNotification({
+            level: 'info',
+            kind: 'order',
+            message: `Pedido de ${order.buyer_name} confirmado pelo painel após consulta ao gateway (${result.tickets?.map((t) => t.ticket_code).join(', ') ?? 'sem ingressos'}).`,
+            orderId,
+            email: order.buyer_email,
+            meta: { providerRef: order.provider_ref, codes: result.tickets?.map((t) => t.ticket_code) },
+          });
+          after(() => notifyTicketsIssued(result));
+        }
+        return NextResponse.json({
+          success: true,
+          ok: result.status === 'confirmed' || result.status === 'already_confirmed',
+          status: result.status,
+          message: VERIFY_MESSAGES[result.status],
+          tickets: result.tickets ?? [],
+        });
+      }
       case 'approve': {
         // Pagamento recebido por fora (Pix manual, dinheiro): emite os ingressos sem gateway
         if (order.status === 'paid' || order.status === 'duplicate') return NextResponse.json({ success: false, error: 'Este pedido já está pago.' }, { status: 409 });

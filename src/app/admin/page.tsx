@@ -154,9 +154,10 @@ function OrdersPanel({ password }: { password: string }) {
   const runAction = async (orderId: string, action: string, extra: Record<string, unknown> = {}, confirmText?: string) => {
     if (confirmText && !confirm(confirmText)) return;
     setBusy(orderId);
-    const json = await adminFetch(password, '/api/admin/orders', { method: 'POST', body: JSON.stringify({ action, orderId, ...extra }) });
+    const json = await adminFetch<{ ok?: boolean; message?: string }>(password, '/api/admin/orders', { method: 'POST', body: JSON.stringify({ action, orderId, ...extra }) });
     setBusy(null);
-    notify(json.success, json.success ? 'Feito.' : json.error ?? 'Erro.');
+    // "Verificar no gateway" responde com sucesso mesmo sem pagamento: o servidor diz se o resultado é bom
+    notify(json.success && (json.ok ?? true), json.message ?? (json.success ? 'Feito.' : json.error ?? 'Erro.'));
     if (json.success) void load();
   };
 
@@ -438,6 +439,9 @@ function OrdersPanel({ password }: { password: string }) {
                     )}
                     {(order.status === 'pending' || order.status === 'expired') && order.kind === 'paid' && (
                       <>
+                        {order.provider_ref && order.payment_method !== 'card' && (
+                          <Button variant="outline" size="sm" onClick={() => void runAction(order.id, 'verify')} disabled={busy === order.id} className="gap-1.5"><RefreshCw className="size-3" /> Verificar no gateway</Button>
+                        )}
                         <Button variant="gold" size="sm" onClick={() => void runAction(order.id, 'approve', {}, `Aprovar MANUALMENTE o pedido de ${order.buyer_name} (${formatPrice(order.amount_cents)})?\n\nIsso emite os ingressos sem passar pelo gateway. Use só para pagamento recebido por fora.`)} disabled={busy === order.id} className="gap-1.5"><UserCheck className="size-3" /> Aprovar manualmente</Button>
                         <Button variant="ghost" size="sm" onClick={() => void runAction(order.id, 'delete', {}, `Excluir o pedido de ${order.buyer_name}?`)} className="gap-1.5 border border-[#2A1A1C] hover:border-red-500/40 hover:text-red-300"><Trash2 className="size-3" /> Excluir</Button>
                       </>
