@@ -33,11 +33,12 @@ npm run build        # só quando mexer em config, cache ou rotas
 | `src/app/page.tsx` | Landing. Seções numeradas /01…/06, FAQ, tabela Gala × Day. Texto do evento vem de `lib/event.ts`, não daqui. |
 | `src/app/pedido/[orderId]` | Página do pedido: Pix pendente (`PixPayment`) ou ingressos (`TicketsList`). |
 | `src/app/pagamento/retorno` | Volta do Checkout Pro (cartão). Componente `PaymentReturn`. |
-| `src/app/admin/*` | Painel: pedidos, `products` (preços/lotes), `checkin` (leitor QR), `analytics`, `logs`. Shell em `AdminShell`/`AdminNavTabs`. |
+| `src/app/admin/*` | Painel: pedidos, `products` (preços/lotes), `checkin` (leitor QR), `votacao` (premiação: categorias, indicados, apuração), `analytics`, `logs`. Shell em `AdminShell`/`AdminNavTabs`. |
 | `src/app/api/checkout` | Cria pedido + cobrança. `confirm/` = polling que confirma o pagamento. |
 | `src/app/api/webhooks/mercadopago` | Webhook assinado. Chama `confirmOrderPayment` sem throttle; estorno/chargeback vira `revoke_payment`. |
 | `src/app/api/admin/*` | Rotas do painel. Auth pelo header `x-admin-password` (`lib/admin-auth.ts`). `orders` pagina e filtra via SQL (`admin_search_orders`). |
 | `src/app/api/{products,orders/lookup,unsubscribe}` | Públicas: catálogo, "meus ingressos" (nunca devolve códigos; POST reenvia ao e-mail do cadastro), descadastro (mantido por entregabilidade). |
+| `src/app/votar` + `api/votacao` | Votação pública da premiação (Troféu Rocket). Um voto por WhatsApp por categoria, sem ingresso. GET lista categorias abertas sem contagem; POST chama `cast_vote`. Regra de abertura em `lib/awards.ts`, textos em `event.ts` (`AWARDS`). Plano e decisões em `PLANO-VOTACAO.md`. |
 | `src/lib/rate-limit.ts` | Limite de tentativas em memória por IP/pedido (login, lookup, polling). Aproximado na Vercel, suficiente para o evento. |
 | `src/lib/event.ts` | **Fonte única** de datas, endereços, marca, idade mínima, parcelas, `ticketBranding()`. |
 | `src/lib/products.ts` | Catálogo fixo usado só sem Supabase (modo demo). |
@@ -64,6 +65,7 @@ npm run build        # só quando mexer em config, cache ou rotas
 | E-mail | `lib/notifications/email.ts`; teste por `/admin` → "Enviar e-mail de teste" |
 | PDF do ingresso | `lib/tickets/pdf.tsx` (fontes self-hosted; não use `next/font` aqui) |
 | Painel admin | `src/app/admin/<tela>/page.tsx` + `src/app/api/admin/<rota>/route.ts` |
+| Categorias, indicados, prazo da votação | **Nenhum arquivo**: é dado, edite em `/admin/votacao`. Seed inicial no SQL (seção 12b). |
 | Variável de ambiente nova | `.env.example` (documentada) + `DEPLOY.md` (tabela) + Vercel |
 
 ## Modelo de dados em 6 linhas
@@ -73,6 +75,7 @@ npm run build        # só quando mexer em config, cache ou rotas
 - `tickets`: um por pessoa. `ticket_code` com prefixo RG- / RD- / RG-C- / RG-V-. Dois check-ins: `checkin_gala_at`, `checkin_day_at`.
 - `notification_logs`: auditoria de e-mails.
 - Funções SQL atômicas: `create_order` (reserva 30 min), `confirm_payment` (idempotente), `revoke_payment` (estorno), `expire_stale_orders`, `issue_courtesy_ticket`, `check_in_ticket`. Painel: `admin_stats`, `admin_search_orders`, `analytics_summary`.
+- Premiação: `award_categories` (`kind` online | live, `is_active` + `voting_closes_at`), `award_nominees`, `award_votes` (UNIQUE voter_phone + category_id). Funções: `cast_vote` (cédula inteira, idempotente), `award_vote_counts`, `award_results` (só admin), `close_award_voting`, `award_anonymize` (pós-evento).
 - Fluxo: `create_order` → cobrança no gateway → webhook **ou** polling → `confirmPayment` (service) → `confirm_payment` (SQL) → e-mail com QR + PDF.
 
 ## Regras e armadilhas (leia antes de editar)

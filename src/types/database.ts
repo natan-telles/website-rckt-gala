@@ -100,6 +100,113 @@ export interface PublicProduct {
   available: boolean;
 }
 
+// ------------------------------------------------------------------------------
+// Premiação (Troféu Rocket): categorias, indicados e votos
+// ------------------------------------------------------------------------------
+
+/** online = votada no site; live = decidida na festa (nunca aceita voto) */
+export type AwardCategoryKind = 'online' | 'live';
+
+export interface AwardCategory {
+  id: string;
+  created_at: string;
+  slug: string;
+  name: string;
+  description: string | null;
+  /** Agrupa pares masculino/feminino na tela ("Melhor Ator / Atriz") */
+  group_label: string | null;
+  kind: AwardCategoryKind;
+  sort_order: number;
+  is_active: boolean;
+  /** null = sem data limite (fecha só com is_active = false) */
+  voting_closes_at: string | null;
+}
+
+export interface AwardNominee {
+  id: string;
+  created_at: string;
+  category_id: string;
+  name: string;
+  subtitle: string | null;
+  image_url: string | null;
+  sort_order: number;
+  is_active: boolean;
+}
+
+export interface AwardVote {
+  id: string;
+  created_at: string;
+  category_id: string;
+  nominee_id: string;
+  voter_name: string;
+  /** Só dígitos: chave de unicidade por categoria */
+  voter_phone: string;
+  voter_email: string;
+  ip: string | null;
+}
+
+/** Indicado como o votante vê (sem ordem nem status) */
+export interface PublicAwardNominee {
+  id: string;
+  name: string;
+  subtitle: string | null;
+  image_url: string | null;
+}
+
+/** Categoria aberta a voto como o site público vê (nunca traz contagem) */
+export interface PublicAwardCategory {
+  id: string;
+  slug: string;
+  name: string;
+  description: string | null;
+  group_label: string | null;
+  voting_closes_at: string | null;
+  nominees: PublicAwardNominee[];
+}
+
+export interface CastVoteInput {
+  voterName: string;
+  phone: string;
+  email: string;
+  votes: Array<{ categoryId: string; nomineeId: string }>;
+}
+
+/** Resultado da função SQL cast_vote (listas = ids de categoria) */
+export type CastVoteStatus = 'recorded' | 'already_voted' | 'rejected' | 'invalid';
+export interface CastVoteResult {
+  success: boolean;
+  status: CastVoteStatus;
+  error?: string | null;
+  recorded: string[];
+  already_voted: string[];
+  rejected: string[];
+}
+
+/** Apuração (função SQL award_results): só o painel vê */
+export interface AwardResults {
+  categories: Array<{
+    id: string;
+    slug: string;
+    name: string;
+    groupLabel: string | null;
+    kind: AwardCategoryKind;
+    isActive: boolean;
+    votingClosesAt: string | null;
+    open: boolean;
+    total: number;
+    nominees: Array<{ id: string; name: string; subtitle: string | null; isActive: boolean; votes: number }>;
+  }>;
+  audit: {
+    voters: number;
+    votes: number;
+    /** Votantes cujo telefone ou e-mail aparece em pedido pago (informativo) */
+    verified: number;
+    emailsWithManyPhones: Array<{ email: string; phones: number }>;
+    topIps: Array<{ ip: string; voters: number; votes: number }>;
+  };
+  generatedAt: string;
+}
+
 export interface CheckoutInput {
   productId: string;
   buyerName: string;

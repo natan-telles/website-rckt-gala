@@ -51,6 +51,36 @@ export const DAY = {
   attractions: 'Tarde de jogos, momentos de comunhão e louvor',
 };
 
+/**
+ * Premiação (Troféu Rocket): textos da votação online em /votar.
+ * A data de encerramento aqui é só para texto; a regra real fica em
+ * award_categories.voting_closes_at (editável em /admin/votacao).
+ */
+export const AWARDS = {
+  title: 'Troféu Rocket',
+  heading: 'Vote nos indicados.',
+  subheading: 'Escolha quem merece o troféu em cada categoria. O voto é secreto, vale uma vez e não pode ser alterado.',
+  /** Usado só quando a API não informa o prazo (a data real vem de award_categories) */
+  closesLabel: '14 DE DEZEMBRO',
+  closesShort: '14/12',
+  instructions: 'Informe seu nome, WhatsApp e e-mail e escolha um indicado por categoria. Pode pular as que preferir não votar.',
+  consent: 'Seus dados servem só para garantir um voto por pessoa e são apagados depois da Gala.',
+  reveal: `Os vencedores serão revelados na ${GALA.name} (${GALA.dateShort}).`,
+  closedTitle: 'Votação encerrada',
+  closedMessage: 'A votação online já terminou.',
+  notStartedTitle: 'Em breve',
+  notStartedMessage: 'Os indicados estão sendo preparados. Volte em breve para votar.',
+  liveLabel: 'Decididas na festa',
+  liveDescription: 'Estas categorias não têm votação online: são reveladas durante a Gala.',
+  thanks: 'Voto registrado. Nos vemos na premiação.',
+  alreadyVoted: 'Este WhatsApp já votou. Cada pessoa vota uma vez só.',
+  /** Função: (n) => frase sobre categorias que fecharam antes de o voto chegar */
+  rejectedNote: (n: number) => `${n} ${n === 1 ? 'categoria já estava encerrada e não foi contada' : 'categorias já estavam encerradas e não foram contadas'}.`,
+  closingLine: 'Nos vemos na premiação.',
+  reviewWarning: 'Depois de confirmar não dá para mudar.',
+  noChoice: 'Você não escolheu nenhum indicado.',
+};
+
 /** Idade mínima: deixe null até a organização confirmar */
 export const MIN_AGE: number | null = null;
 export const MAX_AGE = 99;

@@ -3,14 +3,15 @@
 import React, { useSyncExternalStore } from 'react';
 import { createPortal } from 'react-dom';
 import Link from 'next/link';
-import { ListOrdered, BarChart3, Ticket, ScanLine, ScrollText, type LucideIcon } from 'lucide-react';
+import { ListOrdered, BarChart3, Ticket, ScanLine, ScrollText, Trophy, type LucideIcon } from 'lucide-react';
 
-export type AdminTab = 'orders' | 'products' | 'checkin' | 'analytics' | 'logs';
+export type AdminTab = 'orders' | 'products' | 'checkin' | 'votacao' | 'analytics' | 'logs';
 
 const TABS: Array<{ id: AdminTab; href: string; label: string; shortLabel: string; Icon: LucideIcon }> = [
   { id: 'orders', href: '/admin', label: 'Pedidos & Ingressos', shortLabel: 'Pedidos', Icon: ListOrdered },
   { id: 'products', href: '/admin/products', label: 'Tipos & Preços', shortLabel: 'Preços', Icon: Ticket },
   { id: 'checkin', href: '/admin/checkin', label: 'Portaria / Check-in', shortLabel: 'Portaria', Icon: ScanLine },
+  { id: 'votacao', href: '/admin/votacao', label: 'Premiação', shortLabel: 'Votos', Icon: Trophy },
   { id: 'analytics', href: '/admin/analytics', label: 'Métricas', shortLabel: 'Métricas', Icon: BarChart3 },
   { id: 'logs', href: '/admin/logs', label: 'Logs', shortLabel: 'Logs', Icon: ScrollText },
 ];
@@ -38,7 +39,7 @@ export function AdminNavTabs({ activeTab }: { activeTab: AdminTab }) {
               key={id}
               href={href}
               aria-current={active ? 'page' : undefined}
-              className={`flex flex-col items-center justify-center gap-0.5 min-w-[60px] px-2 py-2 rounded-full transition-all ${active ? 'bg-[#C9A45C] text-[#0E0B0C]' : 'text-[#B8ADA0] active:bg-[#C9A45C]/15'}`}
+              className={`flex flex-col items-center justify-center gap-0.5 min-w-[52px] px-1.5 py-2 rounded-full transition-all ${active ? 'bg-[#C9A45C] text-[#0E0B0C]' : 'text-[#B8ADA0] active:bg-[#C9A45C]/15'}`}
             >
               <Icon className={`w-5 h-5 ${active ? 'text-[#0E0B0C]' : 'text-[#C9A45C]'}`} />
               <span className={`text-[9px] uppercase tracking-wide leading-none ${active ? 'font-semibold' : ''}`}>{shortLabel}</span>

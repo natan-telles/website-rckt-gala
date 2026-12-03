@@ -1,0 +1,340 @@
+'use client';
+
+import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { AlertCircle, ArrowLeft, ArrowRight, Check, CheckCircle2, Clock, Loader2, Lock } from 'lucide-react';
+import type { VotingResponse } from '@/app/api/votacao/route';
+import type { CastVoteResult, PublicAwardCategory, PublicAwardNominee } from '@/types/database';
+import { AWARDS, BRAND } from '@/lib/event';
+import { formatClosesAt } from '@/lib/awards';
+import { RocketTrophyIcon } from './RocketTrophyIcon';
+import { Button } from './ui/button';
+import { Input } from './ui/input';
+
+type Step = 'identify' | 'vote' | 'review' | 'done';
+type VotingData = NonNullable<VotingResponse['data']>;
+
+interface VoterForm {
+  name: string;
+  phone: string;
+  email: string;
+  consent: boolean;
+}
+
+const EMPTY_FORM: VoterForm = { name: '', phone: '', email: '', consent: false };
+
+function formatPhone(raw: string) {
+  let value = raw.replace(/\D/g, '');
+  if (value.length > 11) value = value.slice(0, 11);
+  if (value.length > 6) return `(${value.slice(0, 2)}) ${value.slice(2, 7)}-${value.slice(7)}`;
+  if (value.length > 2) return `(${value.slice(0, 2)}) ${value.slice(2)}`;
+  if (value.length > 0) return `(${value}`;
+  return value;
+}
+
+// Votação da premiação em quatro passos: quem vota → uma categoria por vez → resumo → confirmação.
+// A cédula inteira vai de uma vez para /api/votacao (um voto por WhatsApp por categoria).
+export function VotingFlow() {
+  const [data, setData] = useState<VotingData | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+
+  useEffect(() => {
+    fetch('/api/votacao', { cache: 'no-store' })
+      .then((res) => res.json() as Promise<VotingResponse>)
+      .then((json) => {
+        if (json.success && json.data) setData(json.data);
+        else setLoadError(json.error ?? 'Erro ao carregar a votação.');
+      })
+      .catch(() => setLoadError('Erro ao carregar a votação. Tente novamente.'));
+  }, []);
+
+  if (loadError) {
+    return (
+      <Shell>
+        <div className="max-w-md mx-auto p-4 bg-[#3D0A10]/60 border border-[#B3121F]/60 text-xs flex gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0" />
+          <span>{loadError}</span>
+        </div>
+      </Shell>
+    );
+  }
+  if (!data) return <Loader2 className="w-6 h-6 animate-spin text-[#C9A45C]" />;
+  if (data.state !== 'open') return <ClosedScreen data={data} />;
+
+  return <Ballot data={data} />;
+}
+
+// Prazo vindo do banco; a data fixa do event.ts é só o fallback
+function closesLabel(closesAt: string | null) {
+  return closesAt ? formatClosesAt(closesAt) : AWARDS.closesLabel;
+}
+
+function Shell({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="w-full max-w-2xl">
+      <div className="flex items-center justify-center gap-3 mb-8">
+        <RocketTrophyIcon className="w-5 h-8" color="#C9A45C" />
+        <span className="font-label text-[9px] text-[#C9A45C]">{BRAND.title} · {AWARDS.title}</span>
+      </div>
+      {children}
+      <Link href="/" className="block text-center mt-8 font-label text-[8px] text-[#7A6F66] hover:text-[#F3ECE2]">
+        ← Voltar ao site
+      </Link>
+    </div>
+  );
+}
+
+// Encerrada (prazo passou / tudo pausado) ou "Em breve" (no prazo, mas ainda sem indicados)
+function ClosedScreen({ data }: { data: VotingData }) {
+  const notStarted = data.state === 'not_started';
+  return (
+    <Shell>
+      <div className="text-center">
+        {notStarted ? <Clock className="w-8 h-8 text-[#C9A45C] mx-auto mb-4" /> : <Lock className="w-8 h-8 text-[#C9A45C] mx-auto mb-4" />}
+        <h1 className="font-display text-2xl sm:text-3xl">{notStarted ? AWARDS.notStartedTitle : AWARDS.closedTitle}</h1>
+        <p className="text-xs text-[#B8ADA0] mt-5 leading-loose max-w-md mx-auto font-light">
+          {notStarted ? AWARDS.notStartedMessage : AWARDS.closedMessage} {AWARDS.reveal}
+        </p>
+        {notStarted && data.closesAt && <span className="font-label text-[8px] text-[#C9A45C] block mt-4">Votação até {formatClosesAt(data.closesAt)}</span>}
+      </div>
+      <LiveCategories live={data.live} />
+    </Shell>
+  );
+}
+
+function LiveCategories({ live }: { live: VotingData['live'] }) {
+  if (!live.length) return null;
+  return (
+    <section className="mt-10 gala-frame--thin bg-[#0E0B0C] p-5">
+      <span className="font-label text-[8px] text-[#C9A45C] block">{AWARDS.liveLabel}</span>
+      <p className="text-[10px] text-[#7A6F66] mt-1 mb-4">{AWARDS.liveDescription}</p>
+      <ul className="space-y-3">
+        {live.map((c) => (
+          <li key={c.id}>
+            <span className="font-display text-sm block leading-tight">{c.name}</span>
+            {c.description && <span className="text-[10px] text-[#B8ADA0] block mt-0.5">{c.description}</span>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function Ballot({ data }: { data: VotingData }) {
+  const { categories } = data;
+  const [step, setStep] = useState<Step>('identify');
+  const [form, setForm] = useState<VoterForm>(EMPTY_FORM);
+  const [formError, setFormError] = useState<string | null>(null);
+  const [index, setIndex] = useState(0);
+  const [choices, setChoices] = useState<Record<string, string>>({});
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [result, setResult] = useState<CastVoteResult | null>(null);
+
+  const current = categories[index];
+  const chosenCount = categories.filter((c) => choices[c.id]).length;
+
+  const startVoting = (e: React.FormEvent) => {
+    e.preventDefault();
+    const phone = form.phone.replace(/\D/g, '');
+    if (form.name.trim().length < 3) return setFormError('Informe seu nome completo.');
+    if (phone.length < 10) return setFormError('Informe um WhatsApp válido com DDD.');
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email.trim())) return setFormError('Informe um e-mail válido.');
+    if (!form.consent) return setFormError('Confirme o uso dos dados para votar.');
+    setFormError(null);
+    setStep('vote');
+  };
+
+  const choose = (nomineeId: string) => setChoices({ ...choices, [current.id]: nomineeId });
+  const skip = () => {
+    const next = { ...choices };
+    delete next[current.id];
+    setChoices(next);
+    goNext();
+  };
+  const goNext = () => (index + 1 < categories.length ? setIndex(index + 1) : setStep('review'));
+  const goBack = () => (index > 0 ? setIndex(index - 1) : setStep('identify'));
+
+  const submit = async () => {
+    setSubmitting(true);
+    setSubmitError(null);
+    try {
+      const res = await fetch('/api/votacao', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          voterName: form.name.trim(),
+          phone: form.phone.replace(/\D/g, ''),
+          email: form.email.trim(),
+          votes: categories.filter((c) => choices[c.id]).map((c) => ({ categoryId: c.id, nomineeId: choices[c.id] })),
+        }),
+      });
+      const json = (await res.json()) as CastVoteResult & { error?: string };
+      // 409 'rejected' (votação fechou no meio) ainda é um resultado; 400/429/500 são erro
+      if (!res.ok && json.status !== 'rejected') throw new Error(json.error || 'Não foi possível registrar o voto.');
+      setResult(json);
+      setStep('done');
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : 'Não foi possível registrar o voto.');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (step === 'done' && result) return <DoneScreen result={result} live={data.live} />;
+
+  if (step === 'identify') {
+    return (
+      <Shell>
+        <div className="text-center mb-8">
+          <h1 className="font-display text-2xl sm:text-3xl">{AWARDS.heading}</h1>
+          <p className="text-xs text-[#B8ADA0] mt-4 leading-loose max-w-md mx-auto font-light">{AWARDS.subheading}</p>
+          <span className="font-label text-[8px] text-[#C9A45C] block mt-4">Votação aberta até {closesLabel(data.closesAt)}</span>
+        </div>
+
+        <form onSubmit={startVoting} className="gala-frame bg-[#160F10] p-6 space-y-3 text-xs">
+          <p className="text-[10px] text-[#B8ADA0] leading-relaxed mb-4">{AWARDS.instructions}</p>
+          {formError && <div className="p-3 bg-[#3D0A10]/60 border border-[#B3121F]/60 text-xs">{formError}</div>}
+          <Input type="text" required autoComplete="name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Seu nome completo" />
+          <Input type="tel" required autoComplete="tel" value={form.phone} onChange={(e) => setForm({ ...form, phone: formatPhone(e.target.value) })} placeholder="WhatsApp: (12) 99999-9999" />
+          <Input type="email" required autoComplete="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} placeholder="seu@email.com" />
+          <label className="flex items-start gap-2 text-[10px] text-[#B8ADA0] leading-relaxed cursor-pointer pt-1">
+            <input type="checkbox" checked={form.consent} onChange={(e) => setForm({ ...form, consent: e.target.checked })} className="mt-0.5" />
+            <span>{AWARDS.consent}</span>
+          </label>
+          <Button type="submit" variant="carpet" className="w-full mt-2">
+            <span>Começar a votar</span>
+            <ArrowRight />
+          </Button>
+        </form>
+
+        <LiveCategories live={data.live} />
+      </Shell>
+    );
+  }
+
+  if (step === 'review') {
+    return (
+      <Shell>
+        <div className="text-center mb-6">
+          <h1 className="font-display text-2xl">Confira seus votos</h1>
+          <p className="text-xs text-[#B8ADA0] mt-3 leading-loose font-light">{AWARDS.reviewWarning} {chosenCount === 0 ? AWARDS.noChoice : ''}</p>
+        </div>
+        <ul className="space-y-2">
+          {categories.map((c, i) => {
+            const nominee = c.nominees.find((n) => n.id === choices[c.id]);
+            return (
+              <li key={c.id} className="gala-frame--thin bg-[#0E0B0C] p-4 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <span className="font-label text-[7px] text-[#7A6F66] block">{c.name}</span>
+                  <span className={`text-sm block truncate ${nominee ? 'text-[#F3ECE2]' : 'text-[#7A6F66] italic'}`}>{nominee ? nominee.name : 'Sem voto'}</span>
+                </div>
+                <button type="button" onClick={() => { setIndex(i); setStep('vote'); }} className="font-label text-[8px] text-[#C9A45C] hover:text-[#F3ECE2] shrink-0">
+                  Alterar
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        {submitError && <div className="mt-4 p-3 bg-[#3D0A10]/60 border border-[#B3121F]/60 text-xs">{submitError}</div>}
+        <div className="mt-6 flex flex-col sm:flex-row gap-3">
+          <Button type="button" variant="outline" onClick={() => { setIndex(categories.length - 1); setStep('vote'); }} className="sm:flex-1">
+            <ArrowLeft />
+            <span>Voltar</span>
+          </Button>
+          <Button type="button" variant="carpet" disabled={submitting || chosenCount === 0} onClick={() => void submit()} className="sm:flex-1">
+            {submitting ? <Loader2 className="animate-spin" /> : <Check />}
+            <span>{submitting ? 'Enviando...' : `Confirmar ${chosenCount} ${chosenCount === 1 ? 'voto' : 'votos'}`}</span>
+          </Button>
+        </div>
+      </Shell>
+    );
+  }
+
+  return (
+    <Shell>
+      <CategoryStep category={current} position={index + 1} total={categories.length} chosen={choices[current.id] ?? null} onChoose={choose} />
+      <div className="mt-6 flex items-center justify-between gap-3">
+        <Button type="button" variant="ghost" size="sm" onClick={goBack} className="border border-[#2A1A1C] hover:border-[#C9A45C]">
+          <ArrowLeft />
+          <span>Anterior</span>
+        </Button>
+        <button type="button" onClick={skip} className="font-label text-[8px] text-[#7A6F66] hover:text-[#F3ECE2]">
+          Pular
+        </button>
+        <Button type="button" variant="gold" size="sm" disabled={!choices[current.id]} onClick={goNext}>
+          <span>{index + 1 < categories.length ? 'Próxima' : 'Revisar'}</span>
+          <ArrowRight />
+        </Button>
+      </div>
+    </Shell>
+  );
+}
+
+function CategoryStep({ category, position, total, chosen, onChoose }: { category: PublicAwardCategory; position: number; total: number; chosen: string | null; onChoose: (id: string) => void }) {
+  return (
+    <section>
+      <div className="text-center mb-6">
+        <span className="font-label text-[8px] text-[#7A6F66] block">
+          {position} / {total}
+          {category.group_label ? ` · ${category.group_label}` : ''}
+        </span>
+        <h2 className="font-display text-2xl mt-2">{category.name}</h2>
+        {category.description && <p className="text-xs text-[#B8ADA0] mt-3 leading-loose max-w-md mx-auto font-light">{category.description}</p>}
+      </div>
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+        {category.nominees.map((n) => (
+          <NomineeCard key={n.id} nominee={n} selected={chosen === n.id} onSelect={() => onChoose(n.id)} />
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function NomineeCard({ nominee, selected, onSelect }: { nominee: PublicAwardNominee; selected: boolean; onSelect: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      aria-pressed={selected}
+      className={`gala-frame--thin p-4 text-center transition-all hover:-translate-y-0.5 ${selected ? 'bg-[#2A1A1C] ring-1 ring-[#C9A45C]' : 'bg-[#0E0B0C] hover:bg-[#1A1113]'}`}
+    >
+      <div className="w-16 h-16 mx-auto mb-3 rounded-full overflow-hidden bg-[#160F10] border border-[#C9A45C]/50 flex items-center justify-center">
+        {nominee.image_url ? (
+          // eslint-disable-next-line @next/next/no-img-element -- foto por URL livre (public/img ou link externo)
+          <img src={nominee.image_url} alt="" referrerPolicy="no-referrer" className="w-full h-full object-cover" />
+        ) : (
+          <span className="font-display text-xl text-[#C9A45C]">{nominee.name.trim().charAt(0).toUpperCase()}</span>
+        )}
+      </div>
+      <span className="font-display text-sm block leading-tight normal-case tracking-normal">{nominee.name}</span>
+      {nominee.subtitle && <span className="text-[10px] text-[#B8ADA0] block mt-1">{nominee.subtitle}</span>}
+      {selected && <CheckCircle2 className="w-4 h-4 text-[#C9A45C] mx-auto mt-2" />}
+    </button>
+  );
+}
+
+function DoneScreen({ result, live }: { result: CastVoteResult; live: VotingData['live'] }) {
+  const recorded = result.recorded?.length ?? 0;
+  const already = result.already_voted?.length ?? 0;
+  const rejected = result.rejected?.length ?? 0;
+  const ok = result.status === 'recorded';
+
+  return (
+    <Shell>
+      <div className="text-center">
+        {ok ? <CheckCircle2 className="w-8 h-8 text-[#C9A45C] mx-auto mb-4" /> : <AlertCircle className="w-8 h-8 text-[#C9A45C] mx-auto mb-4" />}
+        <h1 className="font-display text-2xl sm:text-3xl">{ok ? 'Voto registrado' : result.status === 'already_voted' ? 'Você já votou' : AWARDS.closedTitle}</h1>
+        <p className="font-script text-3xl text-[#C9A45C] mt-3">{ok ? AWARDS.thanks : AWARDS.closingLine}</p>
+        <p className="text-xs text-[#B8ADA0] mt-5 leading-loose max-w-md mx-auto font-light">
+          {ok && `${recorded} ${recorded === 1 ? 'voto registrado' : 'votos registrados'}. `}
+          {already > 0 && `${AWARDS.alreadyVoted} (${already} ${already === 1 ? 'categoria' : 'categorias'}). `}
+          {rejected > 0 && `${AWARDS.rejectedNote(rejected)} `}
+          {result.status === 'rejected' && `${result.error ?? AWARDS.closedMessage} `}
+          {AWARDS.reveal}
+        </p>
+      </div>
+      <LiveCategories live={live} />
+    </Shell>
+  );
+}
