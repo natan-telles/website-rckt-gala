@@ -50,6 +50,11 @@ async function request(method: 'GET' | 'POST' | 'PUT', path: string, body?: unkn
   return { ok: res.ok, status: res.status, data, text };
 }
 
+// Sufixo da chave de idempotência: distingue tentativas de cobrança do mesmo pedido
+function attemptNonce() {
+  return Date.now().toString(36);
+}
+
 function firstPayment(order: Record<string, unknown> | null) {
   const transactions = order?.transactions as { payments?: Record<string, unknown>[] } | undefined;
   return transactions?.payments?.[0] ?? null;
@@ -128,7 +133,7 @@ async function createCardCheckout(input: {
       expiration_date_to: isoWithOffset(expiresAt),
       metadata: { order_id: input.orderId },
     },
-    `pref-${input.orderId}`
+    `pref-${input.orderId}-${attemptNonce()}`
   );
 
   if (!res.ok) {
@@ -240,8 +245,10 @@ export const mercadoPagoProvider: PaymentProvider = {
           ],
         },
       },
-      // Mesmo pedido nunca gera duas cobranças
-      orderId
+      // Uma chave por tentativa: ao trocar Pix -> cartão -> Pix o pedido precisa de uma order nova
+      // (a anterior foi cancelada). Cobrança duplicada é evitada no create_order (reaproveita o Pix
+      // pendente) e na gravação condicional do provider_ref em /api/checkout (cancela a perdedora).
+      `${orderId}-${attemptNonce()}`
     );
 
     if (!res.ok) {

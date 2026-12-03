@@ -212,8 +212,8 @@ export async function POST(req: NextRequest) {
     const base = { orderId: order.order_id, amountCents: order.amount_cents };
 
     // Trocou de Pix para cartão (ou vice-versa): cancela a cobrança antiga para o
-    // comprador não conseguir pagar as duas. Melhor esforço: se falhar, confirm_payment
-    // ainda marca o segundo pagamento como 'duplicate' para estorno manual.
+    // comprador não conseguir pagar as duas. Melhor esforço: se falhar, um segundo
+    // pagamento no mesmo pedido fica registrado no gateway e precisa de estorno manual.
     if (order.previous_provider_ref && order.previous_payment_method && provider.cancelCheckout) {
       try {
         await provider.cancelCheckout({ providerRef: order.previous_provider_ref, paymentMethod: order.previous_payment_method });
@@ -254,10 +254,31 @@ export async function POST(req: NextRequest) {
         webhookUrl: getWebhookUrl(provider.name, req.nextUrl.origin),
       });
 
-      await supabase
+      // Grava a cobrança só se o pedido ainda está esperando por ela com esta forma de
+      // pagamento. Se outra aba trocou o método enquanto o gateway respondia, esta cobrança
+      // perdeu a corrida: é cancelada para não ficar um segundo QR vivo no mesmo pedido.
+      const { data: claimed, error: claimError } = await supabase
         .from('orders')
         .update({ checkout_url: checkout.checkoutUrl, pix_code: checkout.pixCode, provider_ref: checkout.providerRef })
-        .eq('id', order.order_id);
+        .eq('id', order.order_id)
+        .eq('payment_method', parsed.paymentMethod)
+        .is('provider_ref', null)
+        .select('id');
+
+      if (claimError || !claimed?.length) {
+        if (provider.cancelCheckout && checkout.providerRef) {
+          try {
+            await provider.cancelCheckout({ providerRef: checkout.providerRef, paymentMethod: parsed.paymentMethod });
+          } catch (err) {
+            console.warn(`[CHECKOUT] Não cancelou a cobrança perdedora ${checkout.providerRef} do pedido ${order.order_id}:`, err);
+          }
+        }
+        if (claimError) throw new Error(claimError.message);
+        return NextResponse.json(
+          { success: false, error: 'Seu pedido foi alterado em outra aba. Tente novamente.', code: 'generating' },
+          { status: 409 }
+        );
+      }
 
       if (checkout.pixCode) {
         return NextResponse.json({
