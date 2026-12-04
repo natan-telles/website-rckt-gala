@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Suspense } from "react";
 import localFont from "next/font/local";
 import "./globals.css";
 import { CookieConsent } from "@/components/CookieConsent";
@@ -53,8 +54,12 @@ export default function RootLayout({
         <div className="fixed -inset-[10%] pointer-events-none z-50 grain-overlay opacity-[0.05]" />
         {children}
         {/* Contagem de acessos (anônima) e aviso de cookies: fora do admin, em todas as páginas */}
-        <PageViewTracker />
-        <CookieConsent />
+        {/* usePathname() em client component exige Suspense com Cache Components: sem isso o
+            prerender das páginas (ex. /pedido/[orderId]) falha no build. */}
+        <Suspense fallback={null}>
+          <PageViewTracker />
+          <CookieConsent />
+        </Suspense>
       </body>
     </html>
   );
