@@ -252,3 +252,47 @@ export interface CheckoutInput {
   source?: string;
   paymentMethod?: PaymentMethod;
 }
+
+// ------------------------------------------------------------------------------
+// Acessos: contagem própria de visitas (sem IP, sem user agent)
+// ------------------------------------------------------------------------------
+
+/** Espelha rckt_gala.page_views: uma linha por sessão × página × dia */
+export interface PageView {
+  id: string;
+  day: string;
+  created_at: string;
+  last_seen_at: string;
+  session_id: string;
+  path: string;
+  hits: number;
+  source: string;
+  referrer_host: string | null;
+  country: string | null;
+  region: string | null;
+  city: string | null;
+}
+
+/** Corpo do POST /api/track, montado no browser pelo PageViewTracker */
+export interface TrackPageViewInput {
+  sessionId: string;
+  path: string;
+  source?: string;
+  referrer?: string;
+  /** true = aceitou cookies: o servidor acrescenta cidade/UF aproximadas dos headers da Vercel */
+  consent: boolean;
+  /** false quando o reenvio é só por mudança de consentimento (não conta página vista) */
+  countHit?: boolean;
+}
+
+/** Resultado de analytics_traffic() */
+export interface AnalyticsTraffic {
+  totals: { views: number; visits: number; consented: number };
+  byDay: Array<{ day: string; views: number; visits: number }>;
+  byPath: Array<{ path: string; views: number; visits: number }>;
+  bySource: Array<{ source: string; visits: number }>;
+  byReferrer: Array<{ host: string; visits: number }>;
+  byRegion: Array<{ region: string; visits: number }>;
+  byCity: Array<{ city: string; region: string | null; visits: number }>;
+  generatedAt: string;
+}

@@ -39,6 +39,7 @@ npm run build        # só quando mexer em config, cache ou rotas
 | `src/app/api/admin/*` | Rotas do painel. Auth pelo header `x-admin-password` (`lib/admin-auth.ts`). `orders` pagina e filtra via SQL (`admin_search_orders`). |
 | `src/app/api/{products,orders/lookup,unsubscribe}` | Públicas: catálogo, "meus ingressos" (nunca devolve códigos; POST reenvia ao e-mail do cadastro), descadastro (mantido por entregabilidade). |
 | `src/app/votar` + `api/votacao` | Votação pública da premiação (Troféu Rocket). Um voto por WhatsApp por categoria, sem ingresso. GET lista categorias abertas sem contagem; POST chama `cast_vote`. Regra de abertura em `lib/awards.ts`, textos em `event.ts` (`AWARDS`). Plano e decisões em `PLANO-VOTACAO.md`. |
+| `src/app/api/track` | Contagem de acessos (POST do `PageViewTracker`, sempre 204). Sem IP/UA; cidade/UF só se o visitante aceitou cookies (`CookieConsent`). Origem via `lib/traffic-source.ts`, geo via `lib/geo.ts`. Painel em `/admin/analytics`. |
 | `src/lib/rate-limit.ts` | Limite de tentativas em memória por IP/pedido (login, lookup, polling). Aproximado na Vercel, suficiente para o evento. |
 | `src/lib/event.ts` | **Fonte única** de datas, endereços, marca, idade mínima, parcelas, `ticketBranding()`. |
 | `src/lib/products.ts` | Catálogo fixo usado só sem Supabase (modo demo). |
@@ -74,6 +75,7 @@ npm run build        # só quando mexer em config, cache ou rotas
 - `orders`: uma compra. `status` pending → paid | expired | cancelled | duplicate | refunded. `kind` paid | courtesy | volunteer. `payment_method` pix | card. `gateway_checked_at` limita o polling.
 - `tickets`: um por pessoa. `ticket_code` com prefixo RG- / RD- / RG-C- / RG-V-. Dois check-ins: `checkin_gala_at`, `checkin_day_at`.
 - `notification_logs`: auditoria de e-mails.
+- `page_views`: acessos, uma linha por sessão × página × dia (`hits`, `source`, `referrer_host`; `country/region/city` só com consentimento). Funções: `track_page_view` (upsert), `analytics_traffic` (agregados + limpeza de 180 dias).
 - Funções SQL atômicas: `create_order` (reserva 30 min), `confirm_payment` (idempotente), `revoke_payment` (estorno), `expire_stale_orders`, `issue_courtesy_ticket`, `check_in_ticket`. Painel: `admin_stats`, `admin_search_orders`, `analytics_summary`.
 - Premiação: `award_categories` (`kind` online | live, `is_active` + `voting_closes_at`), `award_nominees`, `award_votes` (UNIQUE voter_phone + category_id). Funções: `cast_vote` (cédula inteira, idempotente), `award_vote_counts`, `award_results` (só admin), `close_award_voting`, `award_anonymize` (pós-evento).
 - Fluxo: `create_order` → cobrança no gateway → webhook **ou** polling → `confirmPayment` (service) → `confirm_payment` (SQL) → e-mail com QR + PDF.

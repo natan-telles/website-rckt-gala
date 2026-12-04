@@ -6,6 +6,7 @@ import type { PaymentMethod, PublicProduct } from '@/types/database';
 import { formatPrice } from '@/lib/payments/format';
 import { ACCESS_LABELS, CARD_MAX_INSTALLMENTS, MAX_AGE, MIN_AGE } from '@/lib/event';
 import { savingsCents } from '@/lib/products';
+import { readSource } from '@/lib/traffic-source';
 import { PixPayment, PixData } from './PixPayment';
 import { RocketTrophyIcon } from './RocketTrophyIcon';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from './ui/dialog';
@@ -39,12 +40,6 @@ export function CheckoutModal({ product, onClose }: CheckoutModalProps) {
       </DialogContent>
     </Dialog>
   );
-}
-
-function readSource() {
-  if (typeof window === 'undefined') return 'direct';
-  const params = new URLSearchParams(window.location.search);
-  return params.get('utm_source') || params.get('source') || params.get('src') || 'direct';
 }
 
 function CheckoutForm({ product }: { product: PublicProduct }) {

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { isSupabaseConfigured } from '@/lib/payments';
 import { checkAdminAuth } from '@/lib/admin-auth';
+import type { AnalyticsTraffic } from '@/types/database';
 
 export interface AnalyticsData {
   totals: {
@@ -24,20 +25,37 @@ export interface AnalyticsData {
   bySource: Array<{ source: string; orders: number; paid: number }>;
   ages: Array<{ range: string; count: number }>;
   generatedAt: string;
+  /** Acessos ao site (analytics_traffic); null quando a migração ainda não rodou */
+  traffic: AnalyticsTraffic | null;
+  trafficError?: string;
 }
 
-// Métricas agregadas no banco (analytics_summary) em vez de carregar todos os pedidos
+type SummaryData = Omit<AnalyticsData, 'traffic' | 'trafficError'>;
+
+// Métricas agregadas no banco (analytics_summary + analytics_traffic) em vez de carregar todos os pedidos.
+// As duas rodam em paralelo; falha só nos acessos degrada só aquela seção do painel.
 export async function GET(req: NextRequest) {
   if (!checkAdminAuth(req)) return NextResponse.json({ success: false, error: 'Não autorizado' }, { status: 401 });
   if (!isSupabaseConfigured()) return NextResponse.json({ success: false, error: 'Supabase não está configurado.' }, { status: 500 });
 
   try {
-    const { data, error } = await createAdminClient().rpc('analytics_summary');
-    if (error) {
-      const hint = /analytics_summary/.test(error.message) ? ' Rode a migração supabase/migrations/2026-11-30-revisao.rckt_gala.sql.' : '';
-      return NextResponse.json({ success: false, error: error.message + hint }, { status: 500 });
+    const supabase = createAdminClient();
+    const [summary, traffic] = await Promise.all([supabase.rpc('analytics_summary'), supabase.rpc('analytics_traffic')]);
+
+    if (summary.error) {
+      const hint = /analytics_summary/.test(summary.error.message) ? ' Rode a migração supabase/migrations/2026-11-30-revisao.rckt_gala.sql.' : '';
+      return NextResponse.json({ success: false, error: summary.error.message + hint }, { status: 500 });
     }
-    return NextResponse.json({ success: true, data: data as AnalyticsData });
+
+    const data: AnalyticsData = { ...(summary.data as SummaryData), traffic: null };
+    if (traffic.error) {
+      const hint = /analytics_traffic/.test(traffic.error.message) ? ' Rode a migração supabase/migrations/2026-12-05-acessos.rckt_gala.sql.' : '';
+      data.trafficError = traffic.error.message + hint;
+    } else {
+      data.traffic = traffic.data as AnalyticsTraffic;
+    }
+
+    return NextResponse.json({ success: true, data });
   } catch (err) {
     return NextResponse.json({ success: false, error: err instanceof Error ? err.message : 'Erro nas métricas' }, { status: 500 });
   }

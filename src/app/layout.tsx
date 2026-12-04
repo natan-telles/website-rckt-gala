@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import localFont from "next/font/local";
 import "./globals.css";
+import { CookieConsent } from "@/components/CookieConsent";
+import { PageViewTracker } from "@/components/PageViewTracker";
 
 // Tipografia do briefing: títulos em Playfair (caixa alta), detalhes manuscritos em Pinyon,
 // texto e botões em Montserrat leve com letras espaçadas.
@@ -50,6 +52,9 @@ export default function RootLayout({
         {/* Grão de filme sutil por cima de tudo (fotos P&B com granulação, do briefing) */}
         <div className="fixed -inset-[10%] pointer-events-none z-50 grain-overlay opacity-[0.05]" />
         {children}
+        {/* Contagem de acessos (anônima) e aviso de cookies: fora do admin, em todas as páginas */}
+        <PageViewTracker />
+        <CookieConsent />
       </body>
     </html>
   );
