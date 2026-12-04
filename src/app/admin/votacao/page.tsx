@@ -1,12 +1,12 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { AlertCircle, CheckCircle2, ChevronDown, ChevronUp, Lock, Plus, Save, Trash2, Trophy, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, ChevronDown, ChevronUp, Lock, Plus, Save, Trash2, Trophy, UserPlus, X } from 'lucide-react';
 import { AdminShell } from '@/components/AdminShell';
 import { adminFetch } from '@/lib/admin-session';
 import { AWARDS } from '@/lib/event';
 import type { AdminAwardCategory, AdminAwardNominee } from '@/app/api/admin/votacao/route';
-import type { AwardCategoryKind, AwardResults } from '@/types/database';
+import type { AwardCategoryKind, AwardResults, PromoteWriteInResult } from '@/types/database';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -21,7 +21,19 @@ interface CategoryForm {
   sortOrder: string;
   votingClosesAt: string; // datetime-local
   isActive: boolean;
+  allowWriteIn: boolean;
 }
+
+/** Nome livre da apuração sendo promovido a indicado (mini-form inline) */
+interface PromoteForm {
+  categoryId: string;
+  key: string;
+  name: string;
+  subtitle: string;
+}
+
+type ResultCategory = AwardResults['categories'][number];
+type ResultWriteIn = ResultCategory['writeIns'][number];
 
 interface NomineeForm {
   id?: string;        // presente = edição
@@ -34,7 +46,7 @@ interface NomineeForm {
 
 const emptyNominee = (categoryId: string, sortOrder: number): NomineeForm => ({ categoryId, name: '', subtitle: '', imageUrl: '', sortOrder: String(sortOrder) });
 
-const EMPTY_CATEGORY: CategoryForm = { slug: '', name: '', description: '', groupLabel: '', kind: 'online', sortOrder: '10', votingClosesAt: '', isActive: true };
+const EMPTY_CATEGORY: CategoryForm = { slug: '', name: '', description: '', groupLabel: '', kind: 'online', sortOrder: '10', votingClosesAt: '', isActive: true, allowWriteIn: true };
 
 function toLocalInput(iso: string | null) {
   if (!iso) return '';
@@ -88,7 +100,7 @@ function VotingPanel({ password }: { password: string }) {
   const edit = (c: AdminAwardCategory) =>
     setForm({
       id: c.id, slug: c.slug, name: c.name, description: c.description ?? '', groupLabel: c.group_label ?? '', kind: c.kind,
-      sortOrder: String(c.sort_order), votingClosesAt: toLocalInput(c.voting_closes_at), isActive: c.is_active,
+      sortOrder: String(c.sort_order), votingClosesAt: toLocalInput(c.voting_closes_at), isActive: c.is_active, allowWriteIn: c.allow_write_in,
     });
 
   const saveCategory = async (e: React.FormEvent) => {
@@ -104,6 +116,7 @@ function VotingPanel({ password }: { password: string }) {
       sort_order: Number(form.sortOrder),
       voting_closes_at: form.votingClosesAt ? new Date(form.votingClosesAt).toISOString() : null,
       is_active: form.isActive,
+      allow_write_in: form.allowWriteIn,
     };
     setSaving(true);
     const json = await adminFetch(password, '/api/admin/votacao', { method: form.id ? 'PATCH' : 'POST', body: JSON.stringify(payload) });
@@ -182,6 +195,17 @@ function VotingPanel({ password }: { password: string }) {
     else notify(false, json.error ?? 'Erro na apuração.');
   };
 
+  // Promove um nome livre a indicado e move os votos; recarrega apuração e categorias
+  const promoteWriteIn = async (input: PromoteForm) => {
+    const json = await adminFetch<PromoteWriteInResult>(password, '/api/admin/votacao/promote', { method: 'POST', body: JSON.stringify(input) });
+    if (json.success) {
+      const moved = json.moved ?? 0;
+      notify(true, `${json.created ? 'Indicado criado' : 'Indicado já existia'}: ${moved} ${moved === 1 ? 'voto movido' : 'votos movidos'}.`);
+      await Promise.all([load(), loadResults()]);
+    } else notify(false, json.error ?? 'Erro ao promover.');
+    return json.success;
+  };
+
   const openCount = categories.filter((c) => c.open).length;
 
   return (
@@ -234,7 +258,10 @@ function VotingPanel({ password }: { password: string }) {
             </Field>
             <Field label="Encerra em"><input type="datetime-local" value={form.votingClosesAt} onChange={(e) => setForm({ ...form, votingClosesAt: e.target.value })} className="input-gala" /></Field>
             <Field label="Status">
-              <label className="flex items-center gap-2 h-full text-[11px] cursor-pointer"><input type="checkbox" checked={form.isActive} onChange={(e) => setForm({ ...form, isActive: e.target.checked })} /> Ativa</label>
+              <div className="flex items-center gap-4 h-full text-[11px]">
+                <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={form.isActive} onChange={(e) => setForm({ ...form, isActive: e.target.checked })} /> Ativa</label>
+                <label className="flex items-center gap-2 cursor-pointer" title="Mostra o card 'Outra pessoa' em /votar"><input type="checkbox" checked={form.allowWriteIn} onChange={(e) => setForm({ ...form, allowWriteIn: e.target.checked })} /> Aceita nome livre</label>
+              </div>
             </Field>
           </div>
           <Button type="submit" variant="gold" disabled={saving} className="gap-2 w-full sm:w-auto"><Save className="size-3.5" /> {saving ? 'Salvando...' : 'Salvar'}</Button>
@@ -251,6 +278,7 @@ function VotingPanel({ password }: { password: string }) {
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-display text-sm normal-case tracking-normal">{c.name}</span>
                     <CategoryStatus c={c} />
+                    {c.kind === 'online' && c.allow_write_in && <Badge variant="muted" className="text-[7px] px-2 py-0.5">nome livre</Badge>}
                   </div>
                   <span className="text-[10px] text-[#B8ADA0] block mt-1">
                     {c.group_label ? `${c.group_label} · ` : ''}slug {c.slug}{c.voting_closes_at ? ` · até ${formatDateTime(c.voting_closes_at)}` : ''}
@@ -259,6 +287,7 @@ function VotingPanel({ password }: { password: string }) {
                 <div className="text-[11px]">
                   <span className="block">{c.nominees.length} {c.nominees.length === 1 ? 'indicado' : 'indicados'}</span>
                   <span className="text-[9px] text-[#7A6F66]">{c.votes} {c.votes === 1 ? 'voto' : 'votos'}</span>
+                  {c.write_in_votes > 0 && <span className="text-[9px] text-amber-300/80 block">{c.write_in_votes} {c.write_in_votes === 1 ? 'voto' : 'votos'} em outros nomes</span>}
                 </div>
                 <div className="col-span-2 md:col-span-1 flex items-center gap-2 md:justify-self-end">
                   <Button variant="outline" size="sm" onClick={() => setExpanded(isExpanded ? null : c.id)} className="flex-1 md:flex-none gap-1">
@@ -323,7 +352,7 @@ function VotingPanel({ password }: { password: string }) {
           </div>
           <Button variant="outline" size="sm" onClick={() => void loadResults()}>{results ? 'Atualizar apuração' : 'Ver apuração'}</Button>
         </div>
-        {results && <ResultsPanel results={results} />}
+        {results && <ResultsPanel results={results} onPromote={promoteWriteIn} />}
       </section>
     </div>
   );
@@ -344,7 +373,7 @@ function Bar({ value, max }: { value: number; max: number }) {
   );
 }
 
-function ResultsPanel({ results }: { results: AwardResults }) {
+function ResultsPanel({ results, onPromote }: { results: AwardResults; onPromote: (input: PromoteForm) => Promise<boolean> }) {
   const a = results.audit;
   return (
     <div className="space-y-5 text-xs">
@@ -387,6 +416,7 @@ function ResultsPanel({ results }: { results: AwardResults }) {
                 </div>
               ))}
               {!c.nominees.length && <p className="text-[10px] text-[#7A6F66]">Sem indicados.</p>}
+              <WriteInResults category={c} leaderVotes={top} onPromote={onPromote} />
             </div>
           );
         })}
@@ -408,6 +438,63 @@ function ResultsPanel({ results }: { results: AwardResults }) {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+// "Outros nomes": nomes livres da categoria, com botão para promover cada um a indicado
+function WriteInResults({ category, leaderVotes, onPromote }: { category: ResultCategory; leaderVotes: number; onPromote: (input: PromoteForm) => Promise<boolean> }) {
+  const [form, setForm] = useState<PromoteForm | null>(null);
+  const [saving, setSaving] = useState(false);
+  if (!category.writeIns.length) return null;
+
+  const startPromote = (w: ResultWriteIn) =>
+    setForm({ categoryId: category.id, key: w.key, name: w.name, subtitle: w.instagrams[0] ? `@${w.instagrams[0]}` : '' });
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!form) return;
+    setSaving(true);
+    const ok = await onPromote(form);
+    setSaving(false);
+    if (ok) setForm(null);
+  };
+
+  return (
+    <div className="pt-2 mt-2 border-t border-[#2A1A1C] space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-label text-[7px] text-[#7A6F66] flex items-center gap-1"><UserPlus className="size-3" /> Outros nomes</span>
+        <span className="text-[9px] text-[#7A6F66]">{category.writeInVotes} {category.writeInVotes === 1 ? 'voto' : 'votos'}</span>
+      </div>
+      {category.writeInVotes >= leaderVotes && (
+        <p className="text-[10px] text-amber-300/90 leading-relaxed">
+          Os votos em outros nomes empatam ou superam o líder. Promova os mais votados a indicado antes de fechar o resultado.
+        </p>
+      )}
+      {category.writeIns.map((w) => (
+        <div key={w.key} className="text-[11px]">
+          <div className="flex items-center justify-between gap-2">
+            <span className="min-w-0 truncate">
+              {w.name}
+              {w.instagrams.length > 0 && <span className="text-[#7A6F66]"> · {w.instagrams.map((i) => `@${i}`).join(' ')}</span>}
+            </span>
+            <span className="flex items-center gap-2 shrink-0">
+              <span>{w.votes}</span>
+              <Button variant="ghost" size="sm" onClick={() => startPromote(w)} className="border border-[#2A1A1C] hover:border-[#C9A45C] h-6 px-2 text-[10px]">Promover a indicado</Button>
+            </span>
+          </div>
+          {form?.key === w.key && (
+            <form onSubmit={submit} className="mt-2 grid grid-cols-1 sm:grid-cols-[2fr_1fr_auto] gap-2">
+              <input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} required maxLength={120} placeholder="Nome do indicado" className="input-gala" autoFocus />
+              <input value={form.subtitle} onChange={(e) => setForm({ ...form, subtitle: e.target.value })} placeholder="Complemento (GC, @...)" className="input-gala" />
+              <div className="flex items-center gap-2">
+                <Button type="submit" variant="gold" size="sm" disabled={saving} className="flex-1">{saving ? 'Promovendo...' : 'Confirmar'}</Button>
+                <Button type="button" variant="ghost" size="icon" onClick={() => setForm(null)} aria-label="Fechar"><X className="size-3.5" /></Button>
+              </div>
+            </form>
+          )}
+        </div>
+      ))}
     </div>
   );
 }

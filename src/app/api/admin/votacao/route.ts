@@ -15,6 +15,7 @@ interface CategoryInput {
   sort_order?: unknown;
   is_active?: unknown;
   voting_closes_at?: unknown;
+  allow_write_in?: unknown;
 }
 
 export interface AdminAwardNominee extends AwardNominee {
@@ -23,7 +24,10 @@ export interface AdminAwardNominee extends AwardNominee {
 
 export interface AdminAwardCategory extends AwardCategory {
   nominees: AdminAwardNominee[];
+  /** Total de votos (indicados + nomes livres) */
   votes: number;
+  /** Votos em nome livre ainda não promovidos a indicado */
+  write_in_votes: number;
   /** Aceita voto agora (online + ativa + dentro do prazo) */
   open: boolean;
 }
@@ -57,6 +61,10 @@ function parseInput(body: CategoryInput, partial: boolean) {
   if (has('is_active')) {
     if (typeof body.is_active !== 'boolean') errors.push('Status inválido.');
     else updates.is_active = body.is_active;
+  }
+  if (has('allow_write_in')) {
+    if (typeof body.allow_write_in !== 'boolean') errors.push('Opção de nome livre inválida.');
+    else updates.allow_write_in = body.allow_write_in;
   }
   if (has('voting_closes_at')) {
     if (body.voting_closes_at === null || body.voting_closes_at === '') updates.voting_closes_at = null;
@@ -98,10 +106,13 @@ export async function GET(req: NextRequest) {
 
     const byNominee = new Map<string, number>();
     const byCategory = new Map<string, number>();
-    const counts = (countsRes.data ?? []) as Array<{ category_id: string; nominee_id: string; votes: number | string }>;
+    const writeInByCategory = new Map<string, number>();
+    const counts = (countsRes.data ?? []) as Array<{ category_id: string; nominee_id: string | null; votes: number | string }>;
     for (const row of counts) {
       const votes = Number(row.votes);
-      byNominee.set(row.nominee_id, votes);
+      // nominee_id nulo = votos em nome livre da categoria
+      if (row.nominee_id) byNominee.set(row.nominee_id, votes);
+      else writeInByCategory.set(row.category_id, votes);
       byCategory.set(row.category_id, (byCategory.get(row.category_id) ?? 0) + votes);
     }
 
@@ -110,6 +121,7 @@ export async function GET(req: NextRequest) {
       ...c,
       nominees: award_nominees.map((n) => ({ ...n, votes: byNominee.get(n.id) ?? 0 })),
       votes: byCategory.get(c.id) ?? 0,
+      write_in_votes: writeInByCategory.get(c.id) ?? 0,
       open: isAwardCategoryOpen(c, now),
     }));
 

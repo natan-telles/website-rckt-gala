@@ -167,8 +167,11 @@ CREATE TABLE IF NOT EXISTS rckt_gala.award_categories (
     sort_order INTEGER NOT NULL DEFAULT 0,
     is_active BOOLEAN NOT NULL DEFAULT true,
     -- NULL = sem data limite (fecha só com is_active = false)
-    voting_closes_at TIMESTAMP WITH TIME ZONE
+    voting_closes_at TIMESTAMP WITH TIME ZONE,
+    -- Aceita "Outra pessoa" (nome livre) na cédula; só vale para kind = 'online'
+    allow_write_in BOOLEAN NOT NULL DEFAULT true
 );
+ALTER TABLE rckt_gala.award_categories ADD COLUMN IF NOT EXISTS allow_write_in BOOLEAN NOT NULL DEFAULT true;
 
 CREATE TABLE IF NOT EXISTS rckt_gala.award_nominees (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -184,21 +187,41 @@ CREATE TABLE IF NOT EXISTS rckt_gala.award_nominees (
 CREATE INDEX IF NOT EXISTS idx_award_nominees_category ON rckt_gala.award_nominees (category_id, sort_order);
 
 -- Sem ON DELETE CASCADE: categoria/indicado com voto não pode ser excluído (desative).
+-- Voto em indicado: nominee_id preenchido. Voto em nome livre ("Outra pessoa"): nominee_id NULL
+-- e write_in_* preenchidos; o painel pode promover o nome a indicado (award_promote_write_in).
 CREATE TABLE IF NOT EXISTS rckt_gala.award_votes (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
     category_id UUID NOT NULL REFERENCES rckt_gala.award_categories(id),
-    nominee_id UUID NOT NULL REFERENCES rckt_gala.award_nominees(id),
+    nominee_id UUID REFERENCES rckt_gala.award_nominees(id),
     voter_name TEXT NOT NULL,
     voter_phone TEXT NOT NULL,                     -- só dígitos: chave de unicidade por categoria
     voter_email TEXT NOT NULL,
     ip TEXT,                                       -- auditoria (vários votantes no mesmo IP)
-    UNIQUE (voter_phone, category_id)
+    write_in_name TEXT,                            -- como o votante digitou
+    write_in_key TEXT,                             -- award_normalize_name(write_in_name): agrupa grafias
+    write_in_instagram TEXT,                       -- sem @, minúsculo, opcional
+    UNIQUE (voter_phone, category_id),
+    CONSTRAINT award_votes_target_check CHECK (
+        (nominee_id IS NOT NULL AND write_in_name IS NULL AND write_in_key IS NULL AND write_in_instagram IS NULL)
+        OR (nominee_id IS NULL AND write_in_name IS NOT NULL AND write_in_key IS NOT NULL AND char_length(write_in_name) BETWEEN 3 AND 80)
+    )
+);
+ALTER TABLE rckt_gala.award_votes ALTER COLUMN nominee_id DROP NOT NULL;
+ALTER TABLE rckt_gala.award_votes
+    ADD COLUMN IF NOT EXISTS write_in_name TEXT,
+    ADD COLUMN IF NOT EXISTS write_in_key TEXT,
+    ADD COLUMN IF NOT EXISTS write_in_instagram TEXT;
+ALTER TABLE rckt_gala.award_votes DROP CONSTRAINT IF EXISTS award_votes_target_check;
+ALTER TABLE rckt_gala.award_votes ADD CONSTRAINT award_votes_target_check CHECK (
+    (nominee_id IS NOT NULL AND write_in_name IS NULL AND write_in_key IS NULL AND write_in_instagram IS NULL)
+    OR (nominee_id IS NULL AND write_in_name IS NOT NULL AND write_in_key IS NOT NULL AND char_length(write_in_name) BETWEEN 3 AND 80)
 );
 
 CREATE INDEX IF NOT EXISTS idx_award_votes_category_nominee ON rckt_gala.award_votes (category_id, nominee_id);
 CREATE INDEX IF NOT EXISTS idx_award_votes_email ON rckt_gala.award_votes (voter_email);
 CREATE INDEX IF NOT EXISTS idx_award_votes_ip ON rckt_gala.award_votes (ip);
+CREATE INDEX IF NOT EXISTS idx_award_votes_write_in ON rckt_gala.award_votes (category_id, write_in_key) WHERE write_in_key IS NOT NULL;
 
 -- ------------------------------------------------------------------------------
 -- 5. RLS: nenhuma política pública. Todo acesso passa pelo backend (Service Role).
@@ -842,7 +865,21 @@ AS $$
        AND (c.voting_closes_at IS NULL OR c.voting_closes_at > now());
 $$;
 
--- Contagem agregada no banco (o painel nunca carrega os votos um a um)
+-- Chave de comparação de nomes: sem acento, minúsculo, espaços colapsados ("Maria  Souza" = "maria souza").
+-- Sem a extensão unaccent (o banco é compartilhado): translate cobre o alfabeto do português.
+CREATE OR REPLACE FUNCTION rckt_gala.award_normalize_name(p TEXT)
+RETURNS TEXT
+LANGUAGE sql
+IMMUTABLE
+STRICT
+AS $$
+    SELECT nullif(regexp_replace(trim(lower(translate(p,
+        'áàâãäåéèêëíìîïóòôõöúùûüçñýÁÀÂÃÄÅÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇÑÝ',
+        'aaaaaaeeeeiiiiooooouuuucnyAAAAAAEEEEIIIIOOOOOUUUUCNY'))), '\s+', ' ', 'g'), '');
+$$;
+
+-- Contagem agregada no banco (o painel nunca carrega os votos um a um).
+-- nominee_id NULL = votos em nome livre da categoria.
 CREATE OR REPLACE FUNCTION rckt_gala.award_vote_counts()
 RETURNS TABLE (category_id UUID, nominee_id UUID, votes BIGINT)
 LANGUAGE sql
@@ -884,7 +921,7 @@ DECLARE
     v_count INTEGER;
 BEGIN
     UPDATE rckt_gala.award_votes
-    SET voter_name = '', voter_email = '', ip = NULL,
+    SET voter_name = '', voter_email = '', ip = NULL, write_in_instagram = NULL,
         voter_phone = 'anon:' || md5(voter_phone)
     WHERE voter_phone NOT LIKE 'anon:%';
     GET DIAGNOSTICS v_count = ROW_COUNT;
@@ -892,9 +929,11 @@ BEGIN
 END;
 $$;
 
--- Grava a cédula inteira de uma vez. p_votes = [{"categoryId": uuid, "nomineeId": uuid}, ...]
+-- Grava a cédula inteira de uma vez. Cada item é {"categoryId": uuid, "nomineeId": uuid}
+-- ou, em nome livre, {"categoryId": uuid, "writeIn": "Nome", "writeInInstagram": "opcional"}.
 -- Um voto por telefone por categoria: repetir devolve already_voted (nunca sobrescreve).
--- Categoria fechada/inexistente ou indicado inválido entram em rejected.
+-- Categoria fechada/inexistente, indicado inválido ou nome livre fora da regra entram em rejected.
+-- Nome livre igual a um indicado ativo (award_normalize_name) vira voto nesse indicado.
 CREATE OR REPLACE FUNCTION rckt_gala.cast_vote(
     p_voter_name TEXT,
     p_voter_phone TEXT,
@@ -915,7 +954,11 @@ DECLARE
     v_category rckt_gala.award_categories%ROWTYPE;
     v_category_id UUID;
     v_nominee_id UUID;
+    v_write_in TEXT;
+    v_key TEXT;
+    v_insta TEXT;
     v_inserted INTEGER;
+    v_uuid_re CONSTANT TEXT := '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$';
     v_recorded TEXT[] := '{}';
     v_already TEXT[] := '{}';
     v_rejected TEXT[] := '{}';
@@ -932,26 +975,61 @@ BEGIN
     PERFORM pg_advisory_xact_lock(hashtext('cast_vote:' || v_phone));
 
     FOR v_item IN SELECT value FROM jsonb_array_elements(p_votes) LOOP
-        IF NOT (coalesce(v_item->>'categoryId', '') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
-           OR NOT (coalesce(v_item->>'nomineeId', '') ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$') THEN
+        IF NOT (coalesce(v_item->>'categoryId', '') ~* v_uuid_re) THEN
             v_rejected := v_rejected || coalesce(v_item->>'categoryId', '?');
             CONTINUE;
         END IF;
         v_category_id := (v_item->>'categoryId')::UUID;
-        v_nominee_id := (v_item->>'nomineeId')::UUID;
+        v_nominee_id := NULL;
+        v_write_in := NULL;
+        v_key := NULL;
+        v_insta := NULL;
 
         SELECT * INTO v_category FROM rckt_gala.award_categories WHERE id = v_category_id;
         IF NOT FOUND OR NOT rckt_gala.award_category_is_open(v_category) THEN
             v_rejected := v_rejected || v_category_id::TEXT;
             CONTINUE;
         END IF;
-        IF NOT EXISTS (SELECT 1 FROM rckt_gala.award_nominees WHERE id = v_nominee_id AND category_id = v_category_id AND is_active) THEN
-            v_rejected := v_rejected || v_category_id::TEXT;
-            CONTINUE;
+
+        IF v_item ? 'nomineeId' THEN
+            -- Voto em indicado cadastrado
+            IF NOT (coalesce(v_item->>'nomineeId', '') ~* v_uuid_re) THEN
+                v_rejected := v_rejected || v_category_id::TEXT;
+                CONTINUE;
+            END IF;
+            v_nominee_id := (v_item->>'nomineeId')::UUID;
+            IF NOT EXISTS (SELECT 1 FROM rckt_gala.award_nominees WHERE id = v_nominee_id AND category_id = v_category_id AND is_active) THEN
+                v_rejected := v_rejected || v_category_id::TEXT;
+                CONTINUE;
+            END IF;
+        ELSE
+            -- Voto em nome livre ("Outra pessoa"): só se a categoria aceitar
+            v_write_in := regexp_replace(trim(coalesce(v_item->>'writeIn', '')), '\s+', ' ', 'g');
+            v_key := rckt_gala.award_normalize_name(v_write_in);
+            IF NOT v_category.allow_write_in OR v_key IS NULL OR char_length(v_write_in) NOT BETWEEN 3 AND 80 THEN
+                v_rejected := v_rejected || v_category_id::TEXT;
+                CONTINUE;
+            END IF;
+            v_insta := nullif(lower(ltrim(trim(coalesce(v_item->>'writeInInstagram', '')), '@')), '');
+            IF v_insta IS NOT NULL AND v_insta !~ '^[a-z0-9._]{1,30}$' THEN
+                v_rejected := v_rejected || v_category_id::TEXT;
+                CONTINUE;
+            END IF;
+            -- Nome digitado é um indicado ativo? Conta como voto nele (sem duplicar na apuração)
+            SELECT n.id INTO v_nominee_id
+            FROM rckt_gala.award_nominees n
+            WHERE n.category_id = v_category_id AND n.is_active AND rckt_gala.award_normalize_name(n.name) = v_key
+            ORDER BY n.sort_order, n.created_at
+            LIMIT 1;
+            IF v_nominee_id IS NOT NULL THEN
+                v_write_in := NULL;
+                v_key := NULL;
+                v_insta := NULL;
+            END IF;
         END IF;
 
-        INSERT INTO rckt_gala.award_votes (category_id, nominee_id, voter_name, voter_phone, voter_email, ip)
-        VALUES (v_category_id, v_nominee_id, v_name, v_phone, v_email, nullif(trim(coalesce(p_ip, '')), ''))
+        INSERT INTO rckt_gala.award_votes (category_id, nominee_id, voter_name, voter_phone, voter_email, ip, write_in_name, write_in_key, write_in_instagram)
+        VALUES (v_category_id, v_nominee_id, v_name, v_phone, v_email, nullif(trim(coalesce(p_ip, '')), ''), v_write_in, v_key, v_insta)
         ON CONFLICT (voter_phone, category_id) DO NOTHING;
         GET DIAGNOSTICS v_inserted = ROW_COUNT;
 
@@ -995,6 +1073,7 @@ BEGIN
             SELECT coalesce(jsonb_agg(jsonb_build_object(
                 'id', c.id, 'slug', c.slug, 'name', c.name, 'groupLabel', c.group_label, 'kind', c.kind,
                 'isActive', c.is_active, 'votingClosesAt', c.voting_closes_at, 'open', rckt_gala.award_category_is_open(c),
+                'allowWriteIn', c.allow_write_in,
                 'total', (SELECT count(*) FROM rckt_gala.award_votes v WHERE v.category_id = c.id),
                 'nominees', (
                     SELECT coalesce(jsonb_agg(jsonb_build_object('id', nv.id, 'name', nv.name, 'subtitle', nv.subtitle, 'isActive', nv.is_active, 'votes', nv.votes)
@@ -1004,6 +1083,21 @@ BEGIN
                                (SELECT count(*) FROM rckt_gala.award_votes v WHERE v.nominee_id = n.id) AS votes
                         FROM rckt_gala.award_nominees n WHERE n.category_id = c.id
                     ) nv
+                ),
+                -- Nomes livres agrupados pela chave normalizada; name = grafia mais frequente
+                'writeInVotes', (SELECT count(*) FROM rckt_gala.award_votes v WHERE v.category_id = c.id AND v.nominee_id IS NULL),
+                'writeIns', (
+                    SELECT coalesce(jsonb_agg(jsonb_build_object('key', w.key, 'name', w.name, 'votes', w.votes, 'instagrams', w.instagrams)
+                                              ORDER BY w.votes DESC, w.name), '[]'::jsonb)
+                    FROM (
+                        SELECT v.write_in_key AS key,
+                               mode() WITHIN GROUP (ORDER BY v.write_in_name) AS name,
+                               count(*) AS votes,
+                               coalesce(jsonb_agg(DISTINCT v.write_in_instagram) FILTER (WHERE v.write_in_instagram IS NOT NULL), '[]'::jsonb) AS instagrams
+                        FROM rckt_gala.award_votes v
+                        WHERE v.category_id = c.id AND v.nominee_id IS NULL
+                        GROUP BY v.write_in_key
+                    ) w
                 )
             ) ORDER BY c.sort_order, c.name), '[]'::jsonb)
             FROM rckt_gala.award_categories c
@@ -1039,6 +1133,67 @@ BEGIN
 END;
 $$;
 
+-- Painel: promove um nome livre a indicado da categoria e move os votos dele (mesma chave
+-- normalizada) para o indicado. Reaproveita indicado já cadastrado com o mesmo nome.
+-- Devolve {success, nomineeId, created (indicado novo?), moved (votos movidos)}.
+CREATE OR REPLACE FUNCTION rckt_gala.award_promote_write_in(
+    p_category_id UUID,
+    p_normalized_name TEXT,
+    p_name TEXT,
+    p_subtitle TEXT DEFAULT NULL
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = rckt_gala, public
+AS $$
+DECLARE
+    v_name TEXT := regexp_replace(trim(coalesce(p_name, '')), '\s+', ' ', 'g');
+    v_key TEXT := rckt_gala.award_normalize_name(p_normalized_name);
+    v_nominee_id UUID;
+    v_created BOOLEAN := false;
+    v_moved INTEGER;
+BEGIN
+    IF v_name = '' OR char_length(v_name) > 120 THEN
+        RETURN jsonb_build_object('success', false, 'error', 'Nome do indicado inválido (1 a 120 caracteres).');
+    END IF;
+    IF v_key IS NULL THEN
+        RETURN jsonb_build_object('success', false, 'error', 'Nome livre inválido.');
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM rckt_gala.award_categories WHERE id = p_category_id) THEN
+        RETURN jsonb_build_object('success', false, 'error', 'Categoria não encontrada.');
+    END IF;
+
+    -- Serializa promoções na mesma categoria (dois cliques não criam o indicado duas vezes)
+    PERFORM pg_advisory_xact_lock(hashtext('award_promote:' || p_category_id::TEXT));
+
+    SELECT n.id INTO v_nominee_id
+    FROM rckt_gala.award_nominees n
+    WHERE n.category_id = p_category_id
+      AND n.is_active
+      AND rckt_gala.award_normalize_name(n.name) IN (v_key, rckt_gala.award_normalize_name(v_name))
+    ORDER BY n.sort_order, n.created_at
+    LIMIT 1;
+
+    IF v_nominee_id IS NULL THEN
+        INSERT INTO rckt_gala.award_nominees (category_id, name, subtitle, sort_order)
+        VALUES (
+            p_category_id, v_name, nullif(trim(coalesce(p_subtitle, '')), ''),
+            (SELECT coalesce(max(sort_order), 0) + 1 FROM rckt_gala.award_nominees WHERE category_id = p_category_id)
+        )
+        RETURNING id INTO v_nominee_id;
+        v_created := true;
+    END IF;
+
+    UPDATE rckt_gala.award_votes
+    SET nominee_id = v_nominee_id, write_in_name = NULL, write_in_key = NULL, write_in_instagram = NULL
+    WHERE category_id = p_category_id AND nominee_id IS NULL AND write_in_key = v_key;
+    GET DIAGNOSTICS v_moved = ROW_COUNT;
+
+    RETURN jsonb_build_object('success', true, 'nomineeId', v_nominee_id, 'created', v_created, 'moved', v_moved);
+END;
+$$;
+
 -- ------------------------------------------------------------------------------
 -- 11. PERMISSÕES: só o backend (Service Role) executa as funções
 -- ------------------------------------------------------------------------------
@@ -1059,6 +1214,8 @@ REVOKE EXECUTE ON FUNCTION rckt_gala.award_results() FROM PUBLIC, anon, authenti
 REVOKE EXECUTE ON FUNCTION rckt_gala.award_vote_counts() FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION rckt_gala.close_award_voting() FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION rckt_gala.award_anonymize() FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION rckt_gala.award_normalize_name(TEXT) FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION rckt_gala.award_promote_write_in(UUID, TEXT, TEXT, TEXT) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION rckt_gala.product_tickets_taken(UUID) TO service_role;
 GRANT EXECUTE ON FUNCTION rckt_gala.product_is_available(rckt_gala.ticket_products) TO service_role;
 GRANT EXECUTE ON FUNCTION rckt_gala.create_order(UUID, TEXT, TEXT, TEXT, TEXT[], TEXT, TEXT, INTEGER, INTEGER, TEXT) TO service_role;
@@ -1076,6 +1233,8 @@ GRANT EXECUTE ON FUNCTION rckt_gala.award_results() TO service_role;
 GRANT EXECUTE ON FUNCTION rckt_gala.award_vote_counts() TO service_role;
 GRANT EXECUTE ON FUNCTION rckt_gala.close_award_voting() TO service_role;
 GRANT EXECUTE ON FUNCTION rckt_gala.award_anonymize() TO service_role;
+GRANT EXECUTE ON FUNCTION rckt_gala.award_normalize_name(TEXT) TO service_role;
+GRANT EXECUTE ON FUNCTION rckt_gala.award_promote_write_in(UUID, TEXT, TEXT, TEXT) TO service_role;
 
 -- ------------------------------------------------------------------------------
 -- 12. PRODUTOS DO BRIEFING (Rocket Gala 26')

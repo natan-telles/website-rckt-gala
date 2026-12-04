@@ -79,6 +79,12 @@ export const AWARDS = {
   closingLine: 'Nos vemos na premiação.',
   reviewWarning: 'Depois de confirmar não dá para mudar.',
   noChoice: 'Você não escolheu nenhum indicado.',
+  /** Voto em nome livre ("Outra pessoa"), quando a categoria aceita */
+  writeInLabel: 'Outra pessoa',
+  writeInHint: 'Não achou quem procurava? Escreva o nome.',
+  writeInNamePlaceholder: 'Nome completo de quem você indica',
+  writeInInstagramPlaceholder: '@instagram (opcional)',
+  writeInTag: 'outra pessoa',
 };
 
 /** Idade mínima: deixe null até a organização confirmar */

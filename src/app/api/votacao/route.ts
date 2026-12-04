@@ -4,7 +4,7 @@ import { isSupabaseConfigured } from '@/lib/payments';
 import { isUuid } from '@/lib/payments/service';
 import { clientIp, rateLimit, tooManyRequests } from '@/lib/rate-limit';
 import { isAwardCategoryOpen, type VotingState } from '@/lib/awards';
-import type { AwardCategory, AwardNominee, CastVoteInput, CastVoteResult, PublicAwardCategory } from '@/types/database';
+import type { AwardCategory, AwardNominee, BallotVote, CastVoteInput, CastVoteResult, PublicAwardCategory } from '@/types/database';
 
 export interface VotingResponse {
   success: boolean;
@@ -28,6 +28,11 @@ const WINDOW_MS = 15 * 60 * 1000;
 const MAX_BALLOT = 30;
 const MAX_NAME = 120;
 const MAX_EMAIL = 160;
+// Nome livre ("Outra pessoa"): mesmos limites do CHECK em award_votes
+const MIN_WRITE_IN = 3;
+const MAX_WRITE_IN = 80;
+const INSTAGRAM_RE = /^[a-z0-9._]{1,30}$/;
+const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f-\u009f]/;
 
 type CategoryRow = AwardCategory & { award_nominees: AwardNominee[] };
 
@@ -61,6 +66,7 @@ export async function GET() {
         description: c.description,
         group_label: c.group_label,
         voting_closes_at: c.voting_closes_at,
+        allow_write_in: c.allow_write_in,
         nominees: c.award_nominees.filter((n) => n.is_active).map((n) => ({ id: n.id, name: n.name, subtitle: n.subtitle, image_url: n.image_url })),
       }))
       // Categoria sem indicado ainda não está pronta para voto
@@ -89,17 +95,55 @@ function parseBallot(body: Partial<CastVoteInput>) {
   if (phone.length < 10 || phone.length > 11) errors.push('Informe um WhatsApp válido com DDD.');
   if (email.length > MAX_EMAIL || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) errors.push('Informe um e-mail válido.');
 
-  // Uma escolha por categoria (a última vence); ids precisam ser UUID
-  const byCategory = new Map<string, string>();
+  // Uma escolha por categoria (a última vence): indicado (UUID) ou nome livre válido
+  const byCategory = new Map<string, BallotVote>();
   if (Array.isArray(body.votes)) {
     for (const v of body.votes.slice(0, MAX_BALLOT)) {
-      if (v && typeof v === 'object' && isUuid(String(v.categoryId)) && isUuid(String(v.nomineeId))) byCategory.set(v.categoryId, v.nomineeId);
+      const vote = parseVote(v);
+      if (vote === 'bad_instagram') {
+        errors.push('@ do Instagram inválido: use só letras, números, ponto e sublinhado.');
+      } else if (vote) {
+        byCategory.set(vote.categoryId, vote);
+      }
     }
   }
-  const votes = [...byCategory].map(([categoryId, nomineeId]) => ({ categoryId, nomineeId }));
+  const votes = [...byCategory.values()];
   if (!votes.length) errors.push('Escolha pelo menos um indicado.');
 
   return { voterName, phone, email, votes, errors };
+}
+
+// Item da cédula normalizado para o cast_vote; null = item inválido (descartado em silêncio, como antes).
+// 'bad_instagram' = nome livre válido com @ digitado errado: vira erro, nunca perde o voto em silêncio.
+function parseVote(v: unknown): BallotVote | null | 'bad_instagram' {
+  if (!v || typeof v !== 'object') return null;
+  const { categoryId, nomineeId, writeIn, writeInInstagram } = v as Partial<BallotVote>;
+  if (!isUuid(String(categoryId))) return null;
+  if (nomineeId !== undefined) return isUuid(String(nomineeId)) ? { categoryId: categoryId as string, nomineeId } : null;
+
+  const name = parseWriteIn(writeIn);
+  if (!name) return null;
+  const instagram = parseInstagram(writeInInstagram);
+  if (instagram === undefined) return 'bad_instagram';
+  return { categoryId: categoryId as string, writeIn: name, writeInInstagram: instagram };
+}
+
+// Nome livre: espaços colapsados, 3 a 80 caracteres (code points, como o char_length do banco), sem controle
+function parseWriteIn(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const name = raw.replace(/\s+/g, ' ').trim();
+  const length = [...name].length;
+  if (length < MIN_WRITE_IN || length > MAX_WRITE_IN || CONTROL_CHARS_RE.test(name)) return null;
+  return name;
+}
+
+// @ opcional: sem o @, minúsculo. null = não informado; undefined = inválido
+function parseInstagram(raw: unknown): string | null | undefined {
+  if (raw === undefined || raw === null || raw === '') return null;
+  if (typeof raw !== 'string') return undefined;
+  const handle = raw.trim().replace(/^@/, '').toLowerCase();
+  if (!handle) return null;
+  return INSTAGRAM_RE.test(handle) ? handle : undefined;
 }
 
 // Registra a cédula: um voto por WhatsApp por categoria (cast_vote decide, de forma atômica)

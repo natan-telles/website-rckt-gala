@@ -120,6 +120,8 @@ export interface AwardCategory {
   is_active: boolean;
   /** null = sem data limite (fecha só com is_active = false) */
   voting_closes_at: string | null;
+  /** Aceita "Outra pessoa" (nome livre) na cédula; só vale para kind = 'online' */
+  allow_write_in: boolean;
 }
 
 export interface AwardNominee {
@@ -137,12 +139,19 @@ export interface AwardVote {
   id: string;
   created_at: string;
   category_id: string;
-  nominee_id: string;
+  /** null = voto em nome livre (write_in_*) */
+  nominee_id: string | null;
   voter_name: string;
   /** Só dígitos: chave de unicidade por categoria */
   voter_phone: string;
   voter_email: string;
   ip: string | null;
+  /** Nome livre como o votante digitou */
+  write_in_name: string | null;
+  /** award_normalize_name(write_in_name): agrupa grafias */
+  write_in_key: string | null;
+  /** @ opcional, sem @ e minúsculo */
+  write_in_instagram: string | null;
 }
 
 /** Indicado como o votante vê (sem ordem nem status) */
@@ -161,14 +170,23 @@ export interface PublicAwardCategory {
   description: string | null;
   group_label: string | null;
   voting_closes_at: string | null;
+  allow_write_in: boolean;
   nominees: PublicAwardNominee[];
+}
+
+/** Item da cédula: indicado cadastrado (nomineeId) ou nome livre (writeIn + @ opcional) */
+export interface BallotVote {
+  categoryId: string;
+  nomineeId?: string;
+  writeIn?: string;
+  writeInInstagram?: string | null;
 }
 
 export interface CastVoteInput {
   voterName: string;
   phone: string;
   email: string;
-  votes: Array<{ categoryId: string; nomineeId: string }>;
+  votes: BallotVote[];
 }
 
 /** Resultado da função SQL cast_vote (listas = ids de categoria) */
@@ -193,8 +211,13 @@ export interface AwardResults {
     isActive: boolean;
     votingClosesAt: string | null;
     open: boolean;
+    allowWriteIn: boolean;
     total: number;
     nominees: Array<{ id: string; name: string; subtitle: string | null; isActive: boolean; votes: number }>;
+    /** Votos em nome livre ainda não promovidos a indicado */
+    writeInVotes: number;
+    /** Nomes livres agrupados pela chave normalizada (name = grafia mais frequente) */
+    writeIns: Array<{ key: string; name: string; votes: number; instagrams: string[] }>;
   }>;
   audit: {
     voters: number;
@@ -205,6 +228,17 @@ export interface AwardResults {
     topIps: Array<{ ip: string; voters: number; votes: number }>;
   };
   generatedAt: string;
+}
+
+/** Resultado da função SQL award_promote_write_in */
+export interface PromoteWriteInResult {
+  success: boolean;
+  error?: string | null;
+  nomineeId?: string;
+  /** true = indicado criado agora; false = reaproveitou um existente */
+  created?: boolean;
+  /** Votos movidos do nome livre para o indicado */
+  moved?: number;
 }
 
 export interface CheckoutInput {

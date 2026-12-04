@@ -2,9 +2,9 @@
 
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { AlertCircle, ArrowLeft, ArrowRight, Check, CheckCircle2, Clock, Loader2, Lock } from 'lucide-react';
+import { AlertCircle, ArrowLeft, ArrowRight, Check, CheckCircle2, Clock, Loader2, Lock, UserPlus } from 'lucide-react';
 import type { VotingResponse } from '@/app/api/votacao/route';
-import type { CastVoteResult, PublicAwardCategory, PublicAwardNominee } from '@/types/database';
+import type { BallotVote, CastVoteResult, PublicAwardCategory, PublicAwardNominee } from '@/types/database';
 import { AWARDS, BRAND } from '@/lib/event';
 import { formatClosesAt } from '@/lib/awards';
 import { RocketTrophyIcon } from './RocketTrophyIcon';
@@ -13,6 +13,28 @@ import { Input } from './ui/input';
 
 type Step = 'identify' | 'vote' | 'review' | 'done';
 type VotingData = NonNullable<VotingResponse['data']>;
+
+/** Escolha numa categoria: indicado cadastrado ou nome livre ("Outra pessoa") */
+type Choice = { nomineeId: string } | { writeIn: string; writeInInstagram: string };
+type WriteInChoice = Extract<Choice, { writeIn: string }>;
+
+const MIN_WRITE_IN = 3;
+const MAX_WRITE_IN = 80;
+const EMPTY_WRITE_IN: WriteInChoice = { writeIn: '', writeInInstagram: '' };
+
+// Mesma regra do servidor: @ opcional, só letras, números, ponto e sublinhado
+const INSTAGRAM_RE = /^@?[a-zA-Z0-9._]{1,30}$/;
+const isValidInstagram = (value: string) => value.trim() === '' || INSTAGRAM_RE.test(value.trim());
+
+const isWriteIn = (c: Choice | undefined): c is WriteInChoice => !!c && 'writeIn' in c;
+// Conta como voto: indicado escolhido ou nome livre com tamanho mínimo e @ válido (ou vazio)
+const isComplete = (c: Choice | undefined) =>
+  !!c && (!isWriteIn(c) || (c.writeIn.trim().length >= MIN_WRITE_IN && isValidInstagram(c.writeInInstagram)));
+
+function toBallotVote(categoryId: string, c: Choice): BallotVote {
+  if (!isWriteIn(c)) return { categoryId, nomineeId: c.nomineeId };
+  return { categoryId, writeIn: c.writeIn.trim(), writeInInstagram: c.writeInInstagram.trim() || null };
+}
 
 interface VoterForm {
   name: string;
@@ -126,13 +148,14 @@ function Ballot({ data }: { data: VotingData }) {
   const [form, setForm] = useState<VoterForm>(EMPTY_FORM);
   const [formError, setFormError] = useState<string | null>(null);
   const [index, setIndex] = useState(0);
-  const [choices, setChoices] = useState<Record<string, string>>({});
+  const [choices, setChoices] = useState<Record<string, Choice>>({});
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [result, setResult] = useState<CastVoteResult | null>(null);
 
   const current = categories[index];
-  const chosenCount = categories.filter((c) => choices[c.id]).length;
+  const chosen = categories.filter((c) => isComplete(choices[c.id]));
+  const chosenCount = chosen.length;
 
   const startVoting = (e: React.FormEvent) => {
     e.preventDefault();
@@ -145,7 +168,7 @@ function Ballot({ data }: { data: VotingData }) {
     setStep('vote');
   };
 
-  const choose = (nomineeId: string) => setChoices({ ...choices, [current.id]: nomineeId });
+  const choose = (choice: Choice) => setChoices({ ...choices, [current.id]: choice });
   const skip = () => {
     const next = { ...choices };
     delete next[current.id];
@@ -166,7 +189,7 @@ function Ballot({ data }: { data: VotingData }) {
           voterName: form.name.trim(),
           phone: form.phone.replace(/\D/g, ''),
           email: form.email.trim(),
-          votes: categories.filter((c) => choices[c.id]).map((c) => ({ categoryId: c.id, nomineeId: choices[c.id] })),
+          votes: chosen.map((c) => toBallotVote(c.id, choices[c.id])),
         }),
       });
       const json = (await res.json()) as CastVoteResult & { error?: string };
@@ -222,12 +245,12 @@ function Ballot({ data }: { data: VotingData }) {
         </div>
         <ul className="space-y-2">
           {categories.map((c, i) => {
-            const nominee = c.nominees.find((n) => n.id === choices[c.id]);
+            const label = choiceLabel(c, choices[c.id]);
             return (
               <li key={c.id} className="gala-frame--thin bg-[#0E0B0C] p-4 flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <span className="font-label text-[7px] text-[#7A6F66] block">{c.name}</span>
-                  <span className={`text-sm block truncate ${nominee ? 'text-[#F3ECE2]' : 'text-[#7A6F66] italic'}`}>{nominee ? nominee.name : 'Sem voto'}</span>
+                  <span className={`text-sm block truncate ${label ? 'text-[#F3ECE2]' : 'text-[#7A6F66] italic'}`}>{label ?? 'Sem voto'}</span>
                 </div>
                 <button type="button" onClick={() => { setIndex(i); setStep('vote'); }} className="font-label text-[8px] text-[#C9A45C] hover:text-[#F3ECE2] shrink-0">
                   Alterar
@@ -253,7 +276,7 @@ function Ballot({ data }: { data: VotingData }) {
 
   return (
     <Shell>
-      <CategoryStep category={current} position={index + 1} total={categories.length} chosen={choices[current.id] ?? null} onChoose={choose} />
+      <CategoryStep category={current} position={index + 1} total={categories.length} chosen={choices[current.id]} onChoose={choose} />
       <div className="mt-6 flex items-center justify-between gap-3">
         <Button type="button" variant="ghost" size="sm" onClick={goBack} className="border border-[#2A1A1C] hover:border-[#C9A45C]">
           <ArrowLeft />
@@ -262,7 +285,7 @@ function Ballot({ data }: { data: VotingData }) {
         <button type="button" onClick={skip} className="font-label text-[8px] text-[#7A6F66] hover:text-[#F3ECE2]">
           Pular
         </button>
-        <Button type="button" variant="gold" size="sm" disabled={!choices[current.id]} onClick={goNext}>
+        <Button type="button" variant="gold" size="sm" disabled={!isComplete(choices[current.id])} onClick={goNext}>
           <span>{index + 1 < categories.length ? 'Próxima' : 'Revisar'}</span>
           <ArrowRight />
         </Button>
@@ -271,7 +294,15 @@ function Ballot({ data }: { data: VotingData }) {
   );
 }
 
-function CategoryStep({ category, position, total, chosen, onChoose }: { category: PublicAwardCategory; position: number; total: number; chosen: string | null; onChoose: (id: string) => void }) {
+// Texto da revisão: nome do indicado, ou o nome digitado marcado como "outra pessoa"; null = sem voto
+function choiceLabel(category: PublicAwardCategory, choice: Choice | undefined) {
+  if (!isComplete(choice) || !choice) return null;
+  if (isWriteIn(choice)) return `${choice.writeIn.trim()} · ${AWARDS.writeInTag}`;
+  return category.nominees.find((n) => n.id === choice.nomineeId)?.name ?? null;
+}
+
+function CategoryStep({ category, position, total, chosen, onChoose }: { category: PublicAwardCategory; position: number; total: number; chosen: Choice | undefined; onChoose: (choice: Choice) => void }) {
+  const writeIn = isWriteIn(chosen) ? chosen : null;
   return (
     <section>
       <div className="text-center mb-6">
@@ -284,10 +315,58 @@ function CategoryStep({ category, position, total, chosen, onChoose }: { categor
       </div>
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
         {category.nominees.map((n) => (
-          <NomineeCard key={n.id} nominee={n} selected={chosen === n.id} onSelect={() => onChoose(n.id)} />
+          <NomineeCard key={n.id} nominee={n} selected={!!chosen && !isWriteIn(chosen) && chosen.nomineeId === n.id} onSelect={() => onChoose({ nomineeId: n.id })} />
         ))}
+        {category.allow_write_in && <WriteInCard selected={!!writeIn} onSelect={() => onChoose(writeIn ?? EMPTY_WRITE_IN)} />}
       </div>
+      {writeIn && (
+        <div className="mt-4 gala-frame--thin bg-[#0E0B0C] p-4 space-y-2">
+          <Input
+            type="text"
+            autoFocus
+            maxLength={MAX_WRITE_IN}
+            autoComplete="off"
+            value={writeIn.writeIn}
+            onChange={(e) => onChoose({ ...writeIn, writeIn: e.target.value })}
+            placeholder={AWARDS.writeInNamePlaceholder}
+            aria-label={AWARDS.writeInNamePlaceholder}
+          />
+          <Input
+            type="text"
+            maxLength={31}
+            autoComplete="off"
+            autoCapitalize="none"
+            value={writeIn.writeInInstagram}
+            onChange={(e) => onChoose({ ...writeIn, writeInInstagram: e.target.value })}
+            placeholder={AWARDS.writeInInstagramPlaceholder}
+            aria-label={AWARDS.writeInInstagramPlaceholder}
+            aria-invalid={!isValidInstagram(writeIn.writeInInstagram)}
+          />
+          {!isValidInstagram(writeIn.writeInInstagram) && (
+            <p className="text-[10px] text-red-300">@ inválido: só letras, números, ponto e sublinhado.</p>
+          )}
+        </div>
+      )}
     </section>
+  );
+}
+
+// "Outra pessoa": mesmo visual do NomineeCard, abre os campos de nome livre
+function WriteInCard({ selected, onSelect }: { selected: boolean; onSelect: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onSelect}
+      aria-pressed={selected}
+      className={`gala-frame--thin p-4 text-center transition-all hover:-translate-y-0.5 ${selected ? 'bg-[#2A1A1C] ring-1 ring-[#C9A45C]' : 'bg-[#0E0B0C] hover:bg-[#1A1113]'}`}
+    >
+      <div className="w-16 h-16 mx-auto mb-3 rounded-full bg-[#160F10] border border-dashed border-[#C9A45C]/50 flex items-center justify-center">
+        <UserPlus className="w-6 h-6 text-[#C9A45C]" />
+      </div>
+      <span className="font-display text-sm block leading-tight normal-case tracking-normal">{AWARDS.writeInLabel}</span>
+      <span className="text-[10px] text-[#B8ADA0] block mt-1">{AWARDS.writeInHint}</span>
+      {selected && <CheckCircle2 className="w-4 h-4 text-[#C9A45C] mx-auto mt-2" />}
+    </button>
   );
 }
 
