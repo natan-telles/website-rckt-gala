@@ -2,7 +2,7 @@ import { createAdminClient } from '@/lib/supabase/admin';
 import { isSupabaseConfigured } from '@/lib/payments';
 
 export type LogLevel = 'info' | 'warn' | 'error';
-export type NotificationKind = 'ticket' | 'order' | 'test' | 'usage' | 'checkin';
+export type NotificationKind = 'ticket' | 'order' | 'test' | 'usage' | 'checkin' | 'coupon';
 
 export interface NotificationLogEntry {
   id: string;

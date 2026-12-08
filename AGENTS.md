@@ -39,13 +39,14 @@ npm run build        # só quando mexer em config, cache ou rotas
 | `src/app/api/admin/*` | Rotas do painel. Auth pelo header `x-admin-password` (`lib/admin-auth.ts`). `orders` pagina e filtra via SQL (`admin_search_orders`). |
 | `src/app/api/{products,orders/lookup,unsubscribe}` | Públicas: catálogo, "meus ingressos" (nunca devolve códigos; POST reenvia ao e-mail do cadastro), descadastro (mantido por entregabilidade). |
 | `src/app/votar` + `api/votacao` | Votação pública da premiação (Troféu Rocket). Um voto por WhatsApp por categoria, sem ingresso. GET lista categorias abertas sem contagem; POST chama `cast_vote`. Regra de abertura em `lib/awards.ts`, textos em `event.ts` (`AWARDS`). Plano e decisões em `PLANO-VOTACAO.md`. |
+| `src/app/api/coupons/validate` + `api/admin/coupons` | Cupom de desconto da Gala. `validate` (pública, rate limit por IP) só **mostra** o desconto via RPC `coupon_preview`; quem aplica é `create_order` (SQL). Admin: CRUD + `send-email` (envio unitário). UI: `CouponsPanel` (em `/admin/products`), `CouponBanner` (landing com `?cupom=`), campo no `CheckoutModal`. Regras compartilhadas em `lib/coupons.ts`, textos em `event.ts` (`COUPON`). |
 | `src/app/api/track` | Contagem de acessos (POST do `PageViewTracker`, sempre 204). Sem IP/UA; cidade/UF só se o visitante aceitou cookies (`CookieConsent`). Origem via `lib/traffic-source.ts`, geo via `lib/geo.ts`. Painel em `/admin/analytics`. |
 | `src/lib/rate-limit.ts` | Limite de tentativas em memória por IP/pedido (login, lookup, polling). Aproximado na Vercel, suficiente para o evento. |
 | `src/lib/event.ts` | **Fonte única** de datas, endereços, marca, idade mínima, parcelas, `ticketBranding()`. |
 | `src/lib/products.ts` | Catálogo fixo usado só sem Supabase (modo demo). |
 | `src/lib/payments/service.ts` | Orquestra confirmação: resolve pelo banco quando dá (pago, vencido, consulta < 30 s) → gateway → `confirm_payment` ou `revoke_payment` SQL → e-mail + PDF. |
 | `src/lib/payments/mercadopago.ts` | Pix (Orders API) e cartão (Checkout Pro), assinatura de webhook, detecção de estorno, `cancelCheckout` na troca de método. |
-| `src/lib/notifications/email.ts` | Templates de e-mail. `log.ts` audita envios, `usage.ts` cota do Resend. |
+| `src/lib/notifications/email.ts` | Templates de e-mail (ingresso e cupom). `log.ts` audita envios, `usage.ts` cota do Resend. |
 | `src/lib/tickets/pdf.tsx` | PDF dos ingressos (uma página por pessoa). `kinds.ts` = cores/prefixos por tipo. |
 | `src/lib/admin-auth.ts` / `admin-session.ts` | Servidor: `admin` vs `checkin`. Cliente: senha no sessionStorage. |
 | `src/lib/app-url.ts` | URL pública (links de e-mail/webhook). `APP_URL` > `NEXT_PUBLIC_APP_URL` > origem da request. |
@@ -66,6 +67,7 @@ npm run build        # só quando mexer em config, cache ou rotas
 | E-mail | `lib/notifications/email.ts`; teste por `/admin` → "Enviar e-mail de teste" |
 | PDF do ingresso | `lib/tickets/pdf.tsx` (fontes self-hosted; não use `next/font` aqui) |
 | Painel admin | `src/app/admin/<tela>/page.tsx` + `src/app/api/admin/<rota>/route.ts` |
+| Cupom: código, %, escopo, validade, limite de usos, link e mensagem de WhatsApp | **Nenhum arquivo**: é dado, edite em `/admin/products` (seção "Cupons de desconto"). A conta do desconto (centavos exatos, sobre o preço do método) vive só no SQL (`coupon_discount_cents`); não recalcule no front nem nas rotas. |
 | Categorias, indicados, prazo da votação | **Nenhum arquivo**: é dado, edite em `/admin/votacao`. Seed inicial no SQL (seção 12b). |
 | Variável de ambiente nova | `.env.example` (documentada) + `DEPLOY.md` (tabela) + Vercel |
 
@@ -78,6 +80,7 @@ npm run build        # só quando mexer em config, cache ou rotas
 - `page_views`: acessos, uma linha por sessão × página × dia (`hits`, `source`, `referrer_host`; `country/region/city` só com consentimento). Funções: `track_page_view` (upsert), `analytics_traffic` (agregados + limpeza de 180 dias).
 - Funções SQL atômicas: `create_order` (reserva 30 min), `confirm_payment` (idempotente), `revoke_payment` (estorno), `expire_stale_orders`, `issue_courtesy_ticket`, `check_in_ticket`. Painel: `admin_stats`, `admin_search_orders`, `analytics_summary`.
 - Premiação: `award_categories` (`kind` online | live, `is_active` + `voting_closes_at`), `award_nominees`, `award_votes` (UNIQUE voter_phone + category_id). Funções: `cast_vote` (cédula inteira, idempotente), `award_vote_counts`, `award_results` (só admin), `close_award_voting`, `award_anonymize` (pós-evento).
+- Cupons: `coupons` (código, `percent_off`, escopo `applies_to_access`, `expires_at`, `max_uses`); `orders.coupon_id/coupon_code/discount_cents` e `amount_cents` já com desconto. Regra única em `coupon_check`: `create_order` aplica, `coupon_preview` só mostra.
 - Fluxo: `create_order` → cobrança no gateway → webhook **ou** polling → `confirmPayment` (service) → `confirm_payment` (SQL) → e-mail com QR + PDF.
 
 ## Regras e armadilhas (leia antes de editar)
@@ -93,6 +96,8 @@ npm run build        # só quando mexer em config, cache ou rotas
 8. **`NEXT_PUBLIC_*` só entra no build.** Mudou na Vercel → precisa de redeploy. Prefira `APP_URL` (runtime) para a URL pública.
 9. **Fontes do PDF** são lidas do disco e vão para a Vercel por `outputFileTracingIncludes` em `next.config.ts`. Fonte nova = adicionar lá também.
 10. Idioma: código em inglês, comentários, UI, e-mails e commits em **português do Brasil**. Commits curtos no imperativo, sem rodapés de atribuição.
+11. **Normalização do código de cupom existe em dois lugares**: TS (`lib/coupons.ts`) e SQL (`coupon_check`). Mexeu em um, sincronize o outro.
+12. **`create_order` tem 12 argumentos.** Qualquer edição na assinatura exige atualizar o `DROP FUNCTION`, o `REVOKE` e o `GRANT` com a assinatura completa nos dois schemas e na migration.
 
 ## Como economizar contexto neste repo
 

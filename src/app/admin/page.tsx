@@ -204,11 +204,13 @@ function OrdersPanel({ password }: { password: string }) {
     const all = await fetchAllForExport();
     if (!all) return;
     const rows = [
-      ['Data', 'Status', 'Tipo', 'Comprador', 'WhatsApp', 'E-mail', 'Idade', 'Instagram', 'Ingresso', 'Acesso', 'Qtd', 'Pagamento', 'Valor', 'Pago em', 'Códigos', 'Convidados', 'Origem', 'Obs'],
+      ['Data', 'Status', 'Tipo', 'Comprador', 'WhatsApp', 'E-mail', 'Idade', 'Instagram', 'Ingresso', 'Acesso', 'Qtd', 'Pagamento', 'Valor', 'Pago em', 'Códigos', 'Convidados', 'Origem', 'Obs', 'Cupom', 'Desconto'],
       ...all.map((o) => [
         formatDate(o.created_at), STATUS_LABELS[o.status].label, TICKET_KINDS[o.kind].short, o.buyer_name, formatPhone(o.buyer_phone), o.buyer_email ?? '', o.age ?? '', o.instagram ?? '',
         o.product_name ?? '', ACCESS_LABELS[o.access].short, o.quantity, PAYMENT_METHOD_LABELS[o.payment_method ?? 'pix'].label, (o.paid_amount_cents ?? o.amount_cents) / 100, formatDate(o.paid_at),
         o.tickets.map((t) => t.ticket_code).join(' '), o.attendee_names.join(' | '), o.source, o.notes ?? '',
+        // No fim da linha: colunas novas não deslocam as posições que planilhas e scripts já usam
+        o.coupon_code ?? '', o.discount_cents > 0 ? o.discount_cents / 100 : '',
       ]),
     ];
     downloadCsv(`rocket-gala-pedidos-${new Date().toISOString().slice(0, 10)}.csv`, rows);
@@ -361,6 +363,7 @@ function OrdersPanel({ password }: { password: string }) {
                   <span className="text-[10px] text-[#B8ADA0] block truncate">{order.buyer_email ?? '—'} · {formatPhone(order.buyer_phone)}</span>
                   <span className="md:hidden text-[10px] text-[#C9A45C] block truncate mt-0.5">
                     {order.product_name ?? TICKET_KINDS[order.kind].label} · {order.kind === 'paid' ? formatPrice(order.paid_amount_cents ?? order.amount_cents) : TICKET_KINDS[order.kind].short} · {order.quantity} {order.quantity > 1 ? 'pessoas' : 'pessoa'}
+                    {order.discount_cents > 0 && ` · cupom ${order.coupon_code ?? ''} −${formatPrice(order.discount_cents)}`}
                   </span>
                 </div>
                 <div className="hidden md:block min-w-0">
@@ -370,6 +373,7 @@ function OrdersPanel({ password }: { password: string }) {
                 <div className="hidden md:block">
                   <span className="font-display text-sm text-[#C9A45C] block">{order.kind === 'paid' ? formatPrice(order.paid_amount_cents ?? order.amount_cents) : TICKET_KINDS[order.kind].short}</span>
                   <span className="text-[9px] text-[#7A6F66] block">{formatDate(order.created_at)}{order.kind === 'paid' ? ` · ${PAYMENT_METHOD_LABELS[order.payment_method ?? 'pix'].short}` : ''}</span>
+                  {order.discount_cents > 0 && <span className="text-[9px] text-emerald-300 block truncate">cupom {order.coupon_code} −{formatPrice(order.discount_cents)}</span>}
                 </div>
                 <div className="hidden md:block">
                   <span className={`inline-block border px-2 py-0.5 font-label text-[7px] ${st.color}`}>{st.label}</span>
@@ -388,6 +392,7 @@ function OrdersPanel({ password }: { password: string }) {
                     <Info label="Pago em" value={formatDate(order.paid_at)} />
                     <Info label="Pagamento" value={`${PAYMENT_METHOD_LABELS[order.payment_method ?? 'pix'].label}${order.capture_method && order.capture_method !== 'pix' ? ` · ${order.capture_method}` : ''}`} />
                     <Info label="Gateway" value={`${order.provider ?? '—'}${order.transaction_id ? ` · ${order.transaction_id.slice(0, 18)}` : ''}`} />
+                    <Info label="Cupom" value={order.discount_cents > 0 ? `${order.coupon_code ?? '—'} · −${formatPrice(order.discount_cents)}` : '—'} />
                     <Info label="Origem" value={order.source} />
                     <Info label="Idade" value={order.age ? String(order.age) : '—'} />
                     <Info label="Instagram" value={order.instagram ?? '—'} />

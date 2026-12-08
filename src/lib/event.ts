@@ -151,3 +151,27 @@ export const EVENT_LABELS: Record<EventKey, { name: string; date: string }> = {
 export function accessIncludes(access: TicketAccess, event: EventKey) {
   return access === 'both' || access === event;
 }
+
+/**
+ * Cupom de desconto: textos do banner da landing, da mensagem de WhatsApp e do e-mail de envio unitário
+ * (/admin/products). Código e percentual são dados (editáveis no painel), por isso chegam como argumento.
+ */
+export const COUPON = {
+  /** Banner da landing (?cupom=): o código da URL ainda não foi conferido, então não diz que está "ativo" */
+  bannerTitle: (code: string) => `Cupom ${code} recebido`,
+  bannerHint: 'O desconto é conferido ao escolher o ingresso, nos ingressos que o cupom cobre.',
+  /** Mensagem pronta para colar no WhatsApp; `url` já leva ?cupom= e utm_source=whatsapp */
+  whatsappMessage: (code: string, percentOff: number, url: string) =>
+    `Oi! Separei ${percentOff}% de desconto para você na ${GALA.name} (${GALA.dateShort}). Use o cupom ${code} na hora de pagar ou entre direto por este link: ${url}`,
+  emailSubject: (percentOff: number) => `✨ Seu cupom de ${percentOff}% de desconto · ${BRAND.title}`,
+  emailScript: 'Um presente para você',
+  emailIntro: (percentOff: number) => `Você ganhou ${percentOff}% de desconto nos ingressos. Use o cupom abaixo na hora de pagar.`,
+  emailCodeLabel: 'Seu cupom',
+  emailButton: 'Usar meu cupom',
+  /** Escopo do cupom (null = vale para qualquer ingresso) */
+  emailScope: (access: TicketAccess | null) =>
+    access ? `Vale para os ingressos de ${ACCESS_LABELS[access].label}, no Pix e no cartão.` : 'Vale para todos os ingressos, no Pix e no cartão.',
+  emailExpires: (dateLabel: string) => `Válido até ${dateLabel}.`,
+  /** E-mail não copia texto sozinho: se o botão não abrir, o código é digitado no pagamento */
+  emailFallback: 'Se o botão não abrir, digite o código acima no campo "Tem um cupom?" do pagamento.',
+};

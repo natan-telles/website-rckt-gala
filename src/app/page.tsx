@@ -8,6 +8,7 @@ import { Navbar } from '@/components/Navbar';
 import { HeroCurtain } from '@/components/HeroCurtain';
 import { MysterySection } from '@/components/MysterySection';
 import { EntryGate, useGateSeen } from '@/components/EntryGate';
+import { CouponBanner, useCouponParam } from '@/components/CouponBanner';
 import { Reveal } from '@/components/Reveal';
 import { RocketTrophyIcon } from '@/components/RocketTrophyIcon';
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/components/ui/accordion';
@@ -98,12 +99,16 @@ function GoldDivider() {
   );
 }
 
+// Rola até a seção de ingressos (sem estado do componente: fica fora dele para os efeitos usarem)
+const scrollToTickets = () => document.getElementById('ingressos')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+
 export default function Home() {
   const [products, setProducts] = useState<PublicProduct[]>(FALLBACK_PRODUCTS);
   const [checkoutProduct, setCheckoutProduct] = useState<PublicProduct | null>(null);
   const [isFindOpen, setIsFindOpen] = useState(false);
   const [isShareOpen, setIsShareOpen] = useState(false);
   const gateSeen = useGateSeen();
+  const couponCode = useCouponParam();
 
   useEffect(() => {
     let cancelled = false;
@@ -118,7 +123,13 @@ export default function Home() {
     };
   }, []);
 
-  const scrollToTickets = () => document.getElementById('ingressos')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  // Link com cupom (#ingressos): o hero fixa a seção no scroll, então o âncora nativo pode cair fora do
+  // lugar. Rola até os ingressos depois que o convite fecha e o layout assenta.
+  useEffect(() => {
+    if (!couponCode || !gateSeen) return;
+    const timer = setTimeout(scrollToTickets, 500);
+    return () => clearTimeout(timer);
+  }, [couponCode, gateSeen]);
 
   return (
     <div id="topo" className="min-h-screen bg-[#0E0B0C] text-[#F3ECE2] flex flex-col relative overflow-x-hidden">
@@ -184,6 +195,8 @@ export default function Home() {
               <h2 className="font-display text-3xl sm:text-4xl md:text-5xl leading-[1.05]">{COPY.tickets}</h2>
               <p className="text-sm text-[#B8ADA0] leading-loose mt-6 font-light">{COPY.ticketsSub}</p>
             </Reveal>
+
+            {couponCode && <CouponBanner code={couponCode} />}
 
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5">
               {products.map((product, i) => {
@@ -366,7 +379,7 @@ export default function Home() {
         </div>
       </footer>
 
-      <CheckoutModal product={checkoutProduct} onClose={() => setCheckoutProduct(null)} />
+      <CheckoutModal product={checkoutProduct} initialCoupon={couponCode} onClose={() => setCheckoutProduct(null)} />
       <FindOrderModal isOpen={isFindOpen} onClose={() => setIsFindOpen(false)} />
       <ShareSiteQrModal isOpen={isShareOpen} onClose={() => setIsShareOpen(false)} />
       <EntryGate />

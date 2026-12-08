@@ -9,7 +9,7 @@ export type AdminTab = 'orders' | 'products' | 'checkin' | 'votacao' | 'analytic
 
 const TABS: Array<{ id: AdminTab; href: string; label: string; shortLabel: string; Icon: LucideIcon }> = [
   { id: 'orders', href: '/admin', label: 'Pedidos & Ingressos', shortLabel: 'Pedidos', Icon: ListOrdered },
-  { id: 'products', href: '/admin/products', label: 'Tipos & Preços', shortLabel: 'Preços', Icon: Ticket },
+  { id: 'products', href: '/admin/products', label: 'Preços & Cupons', shortLabel: 'Preços', Icon: Ticket },
   { id: 'checkin', href: '/admin/checkin', label: 'Portaria / Check-in', shortLabel: 'Portaria', Icon: ScanLine },
   { id: 'votacao', href: '/admin/votacao', label: 'Premiação', shortLabel: 'Votos', Icon: Trophy },
   { id: 'analytics', href: '/admin/analytics', label: 'Métricas', shortLabel: 'Métricas', Icon: BarChart3 },

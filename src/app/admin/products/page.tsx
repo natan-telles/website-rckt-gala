@@ -3,9 +3,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, Plus, Save, Trash2, X } from 'lucide-react';
 import { AdminShell } from '@/components/AdminShell';
+import { CouponsPanel } from '@/components/CouponsPanel';
 import { adminFetch } from '@/lib/admin-session';
 import { formatPrice } from '@/lib/payments/format';
 import { ACCESS_LABELS } from '@/lib/event';
+import { toLocalInput } from '@/lib/utils';
 import type { AdminProduct } from '@/app/api/admin/products/route';
 import type { TicketAccess } from '@/types/database';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -40,17 +42,15 @@ function fromCents(cents: number | null) {
   return cents === null ? '' : (cents / 100).toFixed(2).replace('.', ',');
 }
 
-function toLocalInput(iso: string | null) {
-  if (!iso) return '';
-  const d = new Date(iso);
-  const pad = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-}
-
 export default function ProductsPage() {
   return (
-    <AdminShell tab="products" title="Tipos & Preços" subtitle="O que está à venda no site">
-      {({ password }) => <ProductsPanel password={password} />}
+    <AdminShell tab="products" title="Preços & Cupons" subtitle="O que está à venda no site e os cupons de desconto">
+      {({ password }) => (
+        <div className="space-y-12">
+          <ProductsPanel password={password} />
+          <CouponsPanel password={password} />
+        </div>
+      )}
     </AdminShell>
   );
 }

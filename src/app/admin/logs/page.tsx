@@ -18,6 +18,7 @@ const KIND_LABELS: Record<string, string> = {
   test: 'Teste',
   usage: 'Cota',
   checkin: 'Portaria',
+  coupon: 'Cupom',
 };
 
 export default function LogsPage() {

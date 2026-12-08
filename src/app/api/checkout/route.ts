@@ -5,6 +5,8 @@ import { getWebhookUrl, isUuid } from '@/lib/payments/service';
 import { getAppUrl } from '@/lib/app-url';
 import { FALLBACK_PRODUCTS } from '@/lib/products';
 import { CARD_MAX_INSTALLMENTS, MAX_AGE, MIN_AGE, RESERVATION_MINUTES } from '@/lib/event';
+import { clientIp, rateLimit, tooManyRequests } from '@/lib/rate-limit';
+import { COUPON_ERRORS, COUPON_RATE_LIMIT, couponRateKey, isValidCouponCode, normalizeCouponCode } from '@/lib/coupons';
 import type { CheckoutInput, PublicTicket, TicketAccess, PaymentMethod } from '@/types/database';
 
 interface CreateOrderResult {
@@ -16,7 +18,10 @@ interface CreateOrderResult {
   previous_provider_ref?: string | null;
   previous_payment_method?: PaymentMethod | null;
   order_id: string;
+  /** Valor cobrado: já com o desconto do cupom */
   amount_cents: number;
+  discount_cents?: number;
+  coupon_code?: string | null;
   reserved_until: string;
   checkout_url: string | null;
   pix_code: string | null;
@@ -44,6 +49,7 @@ const CREATE_ERRORS: Record<string, { status: number; message: string }> = {
   sold_out: { status: 409, message: 'Ingressos esgotados. Vagas de Pix não pagos voltam em até 30 minutos.' },
   card_unavailable: { status: 400, message: 'Este ingresso não aceita cartão. Pague via Pix.' },
   attendee_names_required: { status: 400, message: 'Informe o nome de cada convidado.' },
+  ...COUPON_ERRORS,
 };
 
 export type OrderSummaryStatus = 'pending' | 'paid' | 'expired' | 'cancelled' | 'duplicate';
@@ -149,7 +155,13 @@ function validate(body: CheckoutInput) {
     }
   }
   const paymentMethod: PaymentMethod = body.paymentMethod === 'card' ? 'card' : 'pix';
-  return { buyerName, phone, email, attendeeNames, paymentMethod };
+
+  // Cupom informado e malformado é erro (nunca ignorado em silêncio); vazio = sem cupom
+  const rawCoupon = typeof body.couponCode === 'string' ? body.couponCode.trim() : '';
+  const couponCode = normalizeCouponCode(rawCoupon);
+  if (rawCoupon && !isValidCouponCode(couponCode)) return COUPON_ERRORS.coupon_invalid.message;
+
+  return { buyerName, phone, email, attendeeNames, paymentMethod, couponCode: couponCode || null };
 }
 
 // Cria o pedido (reserva por 30 min) e gera o Pix no gateway
@@ -169,6 +181,9 @@ export async function POST(req: NextRequest) {
       if (names.length !== product.quantity) {
         return NextResponse.json({ success: false, error: 'Informe o nome de cada convidado.' }, { status: 400 });
       }
+      if (parsed.couponCode) {
+        return NextResponse.json({ success: false, error: 'Cupom indisponível no modo de demonstração.' }, { status: 503 });
+      }
       const expiresAt = new Date(Date.now() + RESERVATION_MINUTES * 60_000).toISOString();
       const amountCents = parsed.paymentMethod === 'card' ? (product.card_price_cents ?? product.price_cents) : product.price_cents;
       return NextResponse.json({
@@ -180,6 +195,13 @@ export async function POST(req: NextRequest) {
           pix: { orderId: 'simulado', code: '00020126SIMULADO-SEM-SUPABASE-CONFIGURADO5204000053039865802BR', paymentId: null, expiresAt },
         },
       });
+    }
+
+    // Cupom: freia tentativa em massa de códigos (balde próprio, folgado; só conta quando há código,
+    // então compra normal não é afetada). O CheckoutModal trata este 429 como falha do cupom.
+    if (parsed.couponCode) {
+      const limit = rateLimit(couponRateKey('checkout', clientIp(req)), COUPON_RATE_LIMIT.attempts, COUPON_RATE_LIMIT.windowMs);
+      if (!limit.allowed) return tooManyRequests(limit, 'Muitas tentativas com cupom. Aguarde um pouco ou pague sem o cupom.');
     }
 
     const provider = getPaymentProvider();
@@ -197,6 +219,8 @@ export async function POST(req: NextRequest) {
       p_age: body.age ? Number(body.age) : null,
       p_instagram: body.instagram?.trim() || null,
       p_payment_method: parsed.paymentMethod,
+      // Só com cupom: sem código a chamada é igual à de antes (funciona mesmo se o deploy sair antes da migração)
+      ...(parsed.couponCode ? { p_coupon_code: parsed.couponCode } : {}),
     });
 
     if (error) {
@@ -209,7 +233,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: known.message, code: order?.error }, { status: known.status });
     }
 
-    const base = { orderId: order.order_id, amountCents: order.amount_cents };
+    const base = { orderId: order.order_id, amountCents: order.amount_cents, discountCents: order.discount_cents ?? 0 };
 
     // Trocou de Pix para cartão (ou vice-versa): cancela a cobrança antiga para o
     // comprador não conseguir pagar as duas. Melhor esforço: se falhar, um segundo
@@ -255,13 +279,15 @@ export async function POST(req: NextRequest) {
       });
 
       // Grava a cobrança só se o pedido ainda está esperando por ela com esta forma de
-      // pagamento. Se outra aba trocou o método enquanto o gateway respondia, esta cobrança
-      // perdeu a corrida: é cancelada para não ficar um segundo QR vivo no mesmo pedido.
+      // pagamento e este valor. Se outra aba trocou o método ou o cupom enquanto o gateway
+      // respondia, esta cobrança perdeu a corrida: é cancelada para não ficar um segundo QR vivo
+      // (ou um valor errado) no mesmo pedido.
       const { data: claimed, error: claimError } = await supabase
         .from('orders')
         .update({ checkout_url: checkout.checkoutUrl, pix_code: checkout.pixCode, provider_ref: checkout.providerRef })
         .eq('id', order.order_id)
         .eq('payment_method', parsed.paymentMethod)
+        .eq('amount_cents', order.amount_cents)
         .is('provider_ref', null)
         .select('id');
 

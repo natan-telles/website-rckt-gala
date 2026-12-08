@@ -1,9 +1,9 @@
 import { Resend } from 'resend';
 import QRCode from 'qrcode';
 import { logNotification, NotificationKind } from './log';
-import { ACCESS_LABELS, BRAND, DAY, GALA, ticketBranding } from '@/lib/event';
+import { ACCESS_LABELS, BRAND, COUPON, DAY, GALA, ticketBranding } from '@/lib/event';
 import { getAppUrl } from '@/lib/app-url';
-import type { PublicTicket, TicketKind } from '@/types/database';
+import type { PublicTicket, TicketAccess, TicketKind } from '@/types/database';
 
 const resendApiKey = process.env.RESEND_API_KEY;
 const resend = resendApiKey ? new Resend(resendApiKey) : null;
@@ -35,6 +35,7 @@ const KIND_LABELS: Record<NotificationKind, string> = {
   test: 'Teste',
   usage: 'Cota',
   checkin: 'Portaria',
+  coupon: 'Cupom',
 };
 
 interface EmailAttachment {
@@ -340,6 +341,72 @@ export async function sendTicketEmail({ to, name, orderId, tickets, kind = 'paid
       `PDF: ${pdf ? 'anexado (' + pdf.filename + ')' : 'não'}`,
     ],
     attachments: attachments.length ? attachments : undefined,
+  });
+}
+
+// ==============================================================================
+// E-mail de cupom (envio unitário pelo painel, /admin/products)
+// E-mail não roda JavaScript, então não existe botão que copie o código: o cupom vai em texto
+// grande e o botão abre o site com ?cupom= (o "Copiar" de verdade fica no banner e no checkout).
+// ==============================================================================
+export interface CouponEmailPayload {
+  to: string;
+  code: string;
+  percentOff: number;
+  /** null = vale para qualquer ingresso */
+  access: TicketAccess | null;
+  /** ISO; vazio = sem validade */
+  expiresAt?: string | null;
+  /** Link completo, já com ?cupom= e utm_source=email (couponShareUrl) */
+  link: string;
+}
+
+export function getCouponEmailHtml({ code, percentOff, access, expiresAt, link }: Omit<CouponEmailPayload, 'to'>) {
+  const brand = ticketBranding(access ?? 'both');
+  const expires = expiresAt
+    ? COUPON.emailExpires(new Date(expiresAt).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'America/Sao_Paulo' }))
+    : '';
+
+  const body = `
+    <p style="font-size: 14px; margin: 0 0 12px 0; color: ${C.ivory};">Olá!</p>
+    <p style="font-size: 12px; line-height: 1.7; margin: 0 0 20px 0; color: ${C.muted};">${escapeHtml(COUPON.emailIntro(percentOff))}</p>
+    <table width="100%" border="0" cellspacing="0" cellpadding="0">
+      <tr>
+        <td align="center" style="padding: 18px 12px; border: 1px dashed ${C.gold}; background-color: ${C.bg};">
+          <div style="font-size: 9px; letter-spacing: 2px; text-transform: uppercase; color: ${C.dim};">${escapeHtml(COUPON.emailCodeLabel)}</div>
+          <div style="font-family: 'Playfair Display', Georgia, serif; font-size: 30px; font-weight: 700; letter-spacing: 4px; color: ${C.gold}; margin-top: 6px; word-break: break-all;">${escapeHtml(code)}</div>
+          <div style="font-size: 10px; letter-spacing: 2px; text-transform: uppercase; color: ${C.muted}; margin-top: 6px;">${percentOff}% de desconto</div>
+        </td>
+      </tr>
+    </table>
+    <div style="text-align: center; margin: 22px 0 8px 0;">
+      <a href="${escapeHtml(link)}" style="display: inline-block; padding: 14px 28px; background-color: ${C.wine}; border: 1px solid ${C.gold}; color: ${C.ivory}; font-size: 11px; font-weight: 600; letter-spacing: 3px; text-transform: uppercase; text-decoration: none;">${escapeHtml(COUPON.emailButton)}</a>
+    </div>
+    <p style="font-size: 11px; line-height: 1.6; margin: 16px 0 0 0; color: ${C.muted};">${escapeHtml(`${COUPON.emailScope(access)} ${expires}`.trim())}</p>
+    <p style="font-size: 10px; line-height: 1.6; margin: 8px 0 0 0; color: ${C.dim};">${escapeHtml(COUPON.emailFallback)}</p>
+    ${goldLine}
+    ${eventInfoHtml(access ?? 'both')}
+  `;
+
+  return layout({
+    title: `Seu cupom · ${brand.title}`,
+    kicker: BRAND.organizer,
+    heading: brand.title,
+    script: COUPON.emailScript,
+    body,
+    footerDate: brand.dateShort,
+  });
+}
+
+export async function sendCouponEmail({ to, ...payload }: CouponEmailPayload): Promise<SendResult> {
+  return deliver({
+    kind: 'coupon',
+    to,
+    name: 'Convidado',
+    subject: COUPON.emailSubject(payload.percentOff),
+    html: getCouponEmailHtml(payload),
+    meta: { code: payload.code, percentOff: payload.percentOff },
+    simulatorLines: [`Cupom: ${payload.code} (${payload.percentOff}%)`, `Link: ${payload.link}`],
   });
 }
 

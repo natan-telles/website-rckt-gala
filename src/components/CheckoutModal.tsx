@@ -1,12 +1,14 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ArrowRight, CreditCard, Loader2, QrCode, Users } from 'lucide-react';
 import type { PaymentMethod, PublicProduct } from '@/types/database';
 import { formatPrice } from '@/lib/payments/format';
 import { ACCESS_LABELS, CARD_MAX_INSTALLMENTS, MAX_AGE, MIN_AGE } from '@/lib/event';
 import { savingsCents } from '@/lib/products';
+import { normalizeCouponCode } from '@/lib/coupons';
 import { readSource } from '@/lib/traffic-source';
+import type { CouponValidation } from '@/app/api/coupons/validate/route';
 import { PixPayment, PixData } from './PixPayment';
 import { RocketTrophyIcon } from './RocketTrophyIcon';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from './ui/dialog';
@@ -16,10 +18,45 @@ import { Label } from './ui/label';
 
 interface CheckoutModalProps {
   product: PublicProduct | null;
+  /** Cupom vindo do link (?cupom=): o formulário abre com ele preenchido e já conferido */
+  initialCoupon?: string | null;
   onClose: () => void;
 }
 
 type Step = 'form' | 'pix';
+
+// Estados do cupom: um só valor para não existir combinação impossível (aplicado e com erro ao mesmo tempo)
+type CouponState =
+  | { status: 'idle' }
+  | { status: 'loading' }
+  | { status: 'applied'; coupon: CouponValidation }
+  | { status: 'error'; message: string };
+
+const COUPON_TIMEOUT_MS = 8000;
+
+// Pede ao servidor o desconto do cupom: a tela só exibe o que volta, nunca calcula. Nunca rejeita (erro vira estado)
+// e nunca fica pendente: passou do prazo, vira falha e o pagamento segue liberado sem cupom.
+async function fetchCoupon(code: string, productId: string): Promise<CouponState> {
+  try {
+    const res = await fetch('/api/coupons/validate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code, productId }),
+      signal: AbortSignal.timeout(COUPON_TIMEOUT_MS),
+    });
+    const json = await res.json();
+    if (!res.ok || !json.success) return { status: 'error', message: json.error || 'Não foi possível validar o cupom.' };
+    return { status: 'applied', coupon: json.data as CouponValidation };
+  } catch {
+    return { status: 'error', message: 'Não foi possível conferir o cupom agora. Tente de novo ou pague sem ele.' };
+  }
+}
+
+// Motivo do cupom recusado na hora de cobrar, em minúsculas e sem ponto final, para entrar numa frase
+const couponReason = (message: unknown) => {
+  const text = typeof message === 'string' && message ? message.replace(/\.$/, '') : 'cupom recusado';
+  return text.charAt(0).toLowerCase() + text.slice(1);
+};
 
 function formatPhone(raw: string) {
   let value = raw.replace(/\D/g, '');
@@ -32,17 +69,17 @@ function formatPhone(raw: string) {
 
 // Checkout em duas etapas: dados do comprador (+ nomes dos convidados) → Pix na tela.
 // O formulário é remontado a cada produto (key), então o estado começa limpo.
-export function CheckoutModal({ product, onClose }: CheckoutModalProps) {
+export function CheckoutModal({ product, initialCoupon = null, onClose }: CheckoutModalProps) {
   return (
     <Dialog open={Boolean(product)} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-md p-0 gap-0" aria-describedby={undefined}>
-        {product && <CheckoutForm key={product.id} product={product} />}
+        {product && <CheckoutForm key={product.id} product={product} initialCoupon={initialCoupon} />}
       </DialogContent>
     </Dialog>
   );
 }
 
-function CheckoutForm({ product }: { product: PublicProduct }) {
+function CheckoutForm({ product, initialCoupon }: { product: PublicProduct; initialCoupon: string | null }) {
   const [step, setStep] = useState<Step>('form');
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
@@ -58,13 +95,55 @@ function CheckoutForm({ product }: { product: PublicProduct }) {
   const [pix, setPix] = useState<PixData | null>(null);
   const [orderId, setOrderId] = useState<string | null>(null);
   const [simulated, setSimulated] = useState(false);
+  const [couponInput, setCouponInput] = useState(initialCoupon ?? '');
+  const [couponState, setCouponState] = useState<CouponState>(() => (initialCoupon ? { status: 'loading' } : { status: 'idle' }));
+  // Valor que o servidor de fato cobrou (volta no POST): é ele que o cabeçalho mostra depois do Pix
+  const [chargedCents, setChargedCents] = useState<number | null>(null);
+
+  // Cupom do link: confere sozinho ao abrir. O estado só muda no .then (nunca síncrono dentro do efeito).
+  // Se falhar (ex.: link de Combo/Day, fora do escopo), mostra o motivo, LIMPA o campo e libera o pagamento sem cupom.
+  useEffect(() => {
+    if (!initialCoupon) return;
+    let cancelled = false;
+    void fetchCoupon(initialCoupon, product.id).then((state) => {
+      if (cancelled) return;
+      if (state.status === 'error') {
+        setCouponInput('');
+        setCouponState({ status: 'error', message: `${state.message} Você pode pagar sem o cupom.` });
+        return;
+      }
+      setCouponState(state);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [initialCoupon, product.id]);
 
   const quantity = product.quantity;
   const isGroup = quantity > 1;
 
   const savings = savingsCents(product);
   const cardAvailable = product.card_price_cents !== null && product.card_price_cents > 0;
-  const amountCents = method === 'card' && cardAvailable ? (product.card_price_cents as number) : product.price_cents;
+  const useCard = method === 'card' && cardAvailable;
+  const baseCents = useCard ? (product.card_price_cents as number) : product.price_cents;
+  // Com cupom, o total vem do servidor para a forma de pagamento escolhida
+  const applied = couponState.status === 'applied' ? couponState.coupon : null;
+  const quote = applied ? (useCard ? applied.card : applied.pix) : null;
+  const amountCents = quote ? quote.totalCents : baseCents;
+  const discountCents = quote ? quote.discountCents : 0;
+
+  const applyCoupon = () => {
+    const code = normalizeCouponCode(couponInput);
+    if (!code) return setCouponState({ status: 'error', message: 'Digite o código do cupom.' });
+    setCouponInput(code);
+    setCouponState({ status: 'loading' });
+    void fetchCoupon(code, product.id).then(setCouponState);
+  };
+
+  const removeCoupon = () => {
+    setCouponInput('');
+    setCouponState({ status: 'idle' });
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -76,6 +155,12 @@ function CheckoutForm({ product }: { product: PublicProduct }) {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) return setError('Informe um e-mail válido.');
     const attendeeNames = isGroup ? [name.trim(), ...guests.map((g) => g.trim())] : [name.trim()];
     if (attendeeNames.some((g) => g.length < 3)) return setError('Informe o nome completo de cada convidado (vai para a lista do check-in).');
+    if (couponInput.trim() && !applied) {
+      // Código digitado e não aplicado: o aviso aparece junto do campo (e o foco vai para lá), com Aplicar e Limpar à mão
+      setCouponState({ status: 'error', message: 'Aplique ou remova o cupom: clique em Aplicar para usar o código digitado, ou em Limpar para pagar sem ele.' });
+      document.getElementById('coupon-code')?.focus();
+      return;
+    }
 
     setLoading(true);
     try {
@@ -92,12 +177,28 @@ function CheckoutForm({ product }: { product: PublicProduct }) {
           instagram: instagram.trim() || null,
           source,
           paymentMethod: method,
+          couponCode: applied ? applied.code : null,
         }),
       });
       const json = await res.json();
-      if (!res.ok || !json.success) throw new Error(json.error || 'Não foi possível criar o pedido.');
+      if (!res.ok || !json.success) {
+        // Cupom recusado na hora de cobrar (esgotou, venceu, 429 de tentativas...): tira o cupom, limpa o campo e
+        // volta ao preço cheio. Nada é cobrado sem o comprador clicar em pagar de novo, já vendo o valor sem desconto.
+        const couponFailed = Boolean(applied) && ((typeof json.code === 'string' && json.code.startsWith('coupon_')) || res.status === 429);
+        if (couponFailed) {
+          const reason = res.status === 429 ? 'muitas tentativas seguidas' : couponReason(json.error);
+          setCouponInput('');
+          setCouponState({
+            status: 'error',
+            message: `Não foi possível usar o cupom: ${reason}. Conferimos o valor sem desconto; clique em pagar de novo para continuar.`,
+          });
+          return;
+        }
+        throw new Error(json.error || 'Não foi possível criar o pedido.');
+      }
 
       setOrderId(json.data.orderId);
+      setChargedCents(json.data.amountCents);
       setSimulated(Boolean(json.simulated));
       if (json.data.pix) {
         setPix(json.data.pix);
@@ -129,8 +230,13 @@ function CheckoutForm({ product }: { product: PublicProduct }) {
         <div className="flex items-end justify-between mt-4">
           <span className="font-label text-[8px] text-[#B8ADA0]">{ACCESS_LABELS[product.access].events}</span>
           <span className="text-right">
-            <strong className="block font-display text-2xl text-[#C9A45C] leading-none">{formatPrice(amountCents)}</strong>
-            {method === 'card' && cardAvailable ? (
+            <strong className="block font-display text-2xl text-[#C9A45C] leading-none">{formatPrice(chargedCents ?? amountCents)}</strong>
+            {applied && quote ? (
+              <span className="block text-[9px] text-[#B8ADA0] mt-1">
+                <s>{formatPrice(baseCents)}</s> · cupom {applied.code} −{formatPrice(discountCents)}
+                {useCard ? ` · ${formatPrice(applied.pix.totalCents)} no Pix` : ''}
+              </span>
+            ) : useCard ? (
               <span className="block text-[9px] text-[#B8ADA0] mt-1">
                 no cartão em até {CARD_MAX_INSTALLMENTS}x · {formatPrice(product.price_cents)} no Pix
               </span>
@@ -157,8 +263,8 @@ function CheckoutForm({ product }: { product: PublicProduct }) {
                 <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Forma de pagamento">
                   {(
                     [
-                      { id: 'pix', Icon: QrCode, title: 'Pix', price: product.price_cents, note: 'na hora · mais barato' },
-                      { id: 'card', Icon: CreditCard, title: 'Cartão', price: product.card_price_cents as number, note: `em até ${CARD_MAX_INSTALLMENTS}x` },
+                      { id: 'pix', Icon: QrCode, title: 'Pix', price: product.price_cents, discounted: applied?.pix.totalCents, note: 'na hora · mais barato' },
+                      { id: 'card', Icon: CreditCard, title: 'Cartão', price: product.card_price_cents as number, discounted: applied?.card?.totalCents, note: `em até ${CARD_MAX_INSTALLMENTS}x` },
                     ] as const
                   ).map((opt) => {
                     const active = method === opt.id;
@@ -175,7 +281,8 @@ function CheckoutForm({ product }: { product: PublicProduct }) {
                           <opt.Icon className={`size-4 ${active ? 'text-[#C9A45C]' : 'text-[#7A6F66]'}`} />
                           <span className={`font-display text-sm ${active ? 'text-[#C9A45C]' : ''}`}>{opt.title}</span>
                         </span>
-                        <span className="block font-display text-base mt-1.5 leading-none">{formatPrice(opt.price)}</span>
+                        <span className="block font-display text-base mt-1.5 leading-none">{formatPrice(opt.discounted ?? opt.price)}</span>
+                        {opt.discounted !== undefined && <span className="block text-[9px] text-[#7A6F66] line-through mt-1">{formatPrice(opt.price)}</span>}
                         <span className="block font-label text-[7px] text-[#B8ADA0] mt-1">{opt.note}</span>
                       </button>
                     );
@@ -236,8 +343,76 @@ function CheckoutForm({ product }: { product: PublicProduct }) {
               </div>
             )}
 
+            <div>
+              <Label htmlFor="coupon-code" className="text-[#B8ADA0] mb-1.5">Tem um cupom?</Label>
+              <div className="flex gap-2">
+                <Input
+                  id="coupon-code"
+                  type="text"
+                  value={couponInput}
+                  onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
+                  // Enter no campo aplica o cupom; sem isso enviaria o formulário de pagamento
+                  onKeyDown={(e) => {
+                    if (e.key !== 'Enter') return;
+                    e.preventDefault();
+                    if (!applied && couponState.status !== 'loading') applyCoupon();
+                  }}
+                  disabled={couponState.status === 'loading' || Boolean(applied)}
+                  placeholder="Digite o código"
+                  autoCapitalize="characters"
+                  autoComplete="off"
+                  spellCheck={false}
+                  aria-invalid={couponState.status === 'error'}
+                />
+                {applied ? (
+                  <Button type="button" variant="outline" size="sm" onClick={removeCoupon} className="shrink-0">
+                    Remover
+                  </Button>
+                ) : (
+                  <>
+                    {/* Saída sempre visível: com código digitado e não aplicado, dá para limpar e pagar sem cupom */}
+                    {couponInput && couponState.status !== 'loading' && (
+                      <Button type="button" variant="ghost" size="sm" onClick={removeCoupon} className="shrink-0 border border-[#2A1A1C]">
+                        Limpar
+                      </Button>
+                    )}
+                    <Button type="button" variant="outline" size="sm" onClick={applyCoupon} disabled={couponState.status === 'loading' || !couponInput.trim()} className="shrink-0">
+                      {couponState.status === 'loading' ? <Loader2 className="size-3.5 animate-spin" /> : 'Aplicar'}
+                    </Button>
+                  </>
+                )}
+              </div>
+              {couponState.status === 'error' && (
+                <p role="alert" className="mt-1.5 pl-2 border-l-2 border-[#B3121F] text-[10px] text-[#F3ECE2]">
+                  {couponState.message}
+                </p>
+              )}
+              {applied && (
+                <p className="mt-1.5 text-[10px] text-emerald-300">
+                  Cupom {applied.code} aplicado: {applied.percentOff}% de desconto.
+                </p>
+              )}
+            </div>
+
+            {applied && quote && (
+              <dl className="p-3 bg-[#0E0B0C]/60 border border-[#2A1A1C] text-[11px] space-y-1.5">
+                <div className="flex justify-between gap-4">
+                  <dt className="text-[#B8ADA0]">Subtotal</dt>
+                  <dd className="text-[#7A6F66] line-through">{formatPrice(baseCents)}</dd>
+                </div>
+                <div className="flex justify-between gap-4">
+                  <dt className="text-[#B8ADA0]">Cupom {applied.code}</dt>
+                  <dd className="text-emerald-300">−{formatPrice(discountCents)}</dd>
+                </div>
+                <div className="flex justify-between gap-4 pt-1.5 border-t border-[#2A1A1C]">
+                  <dt>Total</dt>
+                  <dd className="font-display text-sm text-[#C9A45C]">{formatPrice(amountCents)}</dd>
+                </div>
+              </dl>
+            )}
+
             <div className="pt-2">
-              <Button type="submit" size="lg" disabled={loading} className="w-full">
+              <Button type="submit" size="lg" disabled={loading || couponState.status === 'loading'} className="w-full">
                 {loading ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" />
@@ -268,6 +443,7 @@ function CheckoutForm({ product }: { product: PublicProduct }) {
               pix={pix}
               onExpired={() => {
                 setPix(null);
+                setChargedCents(null);
                 setStep('form');
               }}
             />

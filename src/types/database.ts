@@ -62,6 +62,27 @@ export interface Order {
   gateway_checked_at: string | null;
   refunded_at: string | null;
   notes: string | null;
+  /** Cupom usado (null se nenhum, ou se o cupom foi excluído depois) */
+  coupon_id: string | null;
+  /** Código do cupom no momento da compra (snapshot de auditoria) */
+  coupon_code: string | null;
+  /** Quanto o cupom abateu; amount_cents já vem com o desconto */
+  discount_cents: number;
+}
+
+/** Cupom de desconto percentual (editável em /admin/products) */
+export interface Coupon {
+  id: string;
+  created_at: string;
+  /** Sempre em maiúsculas (A-Z, 0-9, _ e -): casa sem diferenciar caixa */
+  code: string;
+  percent_off: number;
+  is_active: boolean;
+  /** null = vale para qualquer ingresso; senão só para produtos com este acesso */
+  applies_to_access: TicketAccess | null;
+  expires_at: string | null;
+  /** null = sem limite de usos */
+  max_uses: number | null;
 }
 
 export interface Ticket {
@@ -251,6 +272,8 @@ export interface CheckoutInput {
   instagram?: string | null;
   source?: string;
   paymentMethod?: PaymentMethod;
+  /** Código do cupom; o servidor recalcula o preço (o valor nunca vem do cliente) */
+  couponCode?: string | null;
 }
 
 // ------------------------------------------------------------------------------
