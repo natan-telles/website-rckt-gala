@@ -29,24 +29,25 @@ type Step = 'form' | 'pix';
 type CouponState =
   | { status: 'idle' }
   | { status: 'loading' }
-  | { status: 'applied'; coupon: CouponValidation }
-  | { status: 'error'; message: string };
+  // email = e-mail enviado na conferência (cupom exclusivo do Day depende dele)
+  | { status: 'applied'; coupon: CouponValidation; email: string }
+  | { status: 'error'; message: string; code?: string };
 
 const COUPON_TIMEOUT_MS = 8000;
 
 // Pede ao servidor o desconto do cupom: a tela só exibe o que volta, nunca calcula. Nunca rejeita (erro vira estado)
 // e nunca fica pendente: passou do prazo, vira falha e o pagamento segue liberado sem cupom.
-async function fetchCoupon(code: string, productId: string): Promise<CouponState> {
+async function fetchCoupon(code: string, productId: string, email: string): Promise<CouponState> {
   try {
     const res = await fetch('/api/coupons/validate', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code, productId }),
+      body: JSON.stringify({ code, productId, email }),
       signal: AbortSignal.timeout(COUPON_TIMEOUT_MS),
     });
     const json = await res.json();
-    if (!res.ok || !json.success) return { status: 'error', message: json.error || 'Não foi possível validar o cupom.' };
-    return { status: 'applied', coupon: json.data as CouponValidation };
+    if (!res.ok || !json.success) return { status: 'error', message: json.error || 'Não foi possível validar o cupom.', code: json.code };
+    return { status: 'applied', coupon: json.data as CouponValidation, email };
   } catch {
     return { status: 'error', message: 'Não foi possível conferir o cupom agora. Tente de novo ou pague sem ele.' };
   }
@@ -105,8 +106,13 @@ function CheckoutForm({ product, initialCoupon }: { product: PublicProduct; init
   useEffect(() => {
     if (!initialCoupon) return;
     let cancelled = false;
-    void fetchCoupon(initialCoupon, product.id).then((state) => {
+    void fetchCoupon(initialCoupon, product.id, '').then((state) => {
       if (cancelled) return;
+      // Cupom exclusivo do Day sem e-mail ainda: não é falha. Mantém o código e pede o e-mail da compra.
+      if (state.status === 'error' && state.code === 'coupon_email_required') {
+        setCouponState(state);
+        return;
+      }
       if (state.status === 'error') {
         setCouponInput('');
         setCouponState({ status: 'error', message: `${state.message} Você pode pagar sem o cupom.` });
@@ -137,7 +143,15 @@ function CheckoutForm({ product, initialCoupon }: { product: PublicProduct; init
     if (!code) return setCouponState({ status: 'error', message: 'Digite o código do cupom.' });
     setCouponInput(code);
     setCouponState({ status: 'loading' });
-    void fetchCoupon(code, product.id).then(setCouponState);
+    void fetchCoupon(code, product.id, email.trim()).then(setCouponState);
+  };
+
+  // Cupom aplicado com um e-mail depende dele (cupom do Day): se o e-mail mudar, precisa conferir de novo
+  const changeEmail = (value: string) => {
+    setEmail(value);
+    if (couponState.status === 'applied' && couponState.email && couponState.email !== value.trim()) {
+      setCouponState({ status: 'error', message: 'O e-mail mudou: clique em Aplicar de novo para conferir o cupom.' });
+    }
   };
 
   const removeCoupon = () => {
@@ -303,7 +317,7 @@ function CheckoutForm({ product, initialCoupon }: { product: PublicProduct; init
               </div>
               <div>
                 <Label className="text-[#B8ADA0] mb-1.5">E-mail (recebe o ingresso)</Label>
-                <Input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="seu@email.com" />
+                <Input type="email" required value={email} onChange={(e) => changeEmail(e.target.value)} placeholder="seu@email.com" />
               </div>
             </div>
 

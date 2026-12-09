@@ -110,7 +110,9 @@ CREATE TABLE IF NOT EXISTS public.coupons (
     -- NULL = sem validade
     expires_at TIMESTAMP WITH TIME ZONE,
     -- NULL = sem limite de usos
-    max_uses INTEGER CHECK (max_uses IS NULL OR max_uses >= 1)
+    max_uses INTEGER CHECK (max_uses IS NULL OR max_uses >= 1),
+    -- true = só quem já comprou o Rocket Day (pedido pago com o mesmo e-mail; o combo conta). Ver coupon_check.
+    requires_day_buyer BOOLEAN NOT NULL DEFAULT false
 );
 
 -- Cupom usado no pedido (coupon_code é o snapshot de auditoria: sobrevive a renomear/excluir o cupom)
@@ -356,7 +358,10 @@ $$;
 
 -- Regra única: o cupom vale para este acesso (gala | day | both) agora?
 -- Devolve {success, coupon_id, code, percent_off} ou {success: false, error}.
-CREATE OR REPLACE FUNCTION public.coupon_check(p_code TEXT, p_access TEXT, p_exclude_order UUID DEFAULT NULL)
+-- A assinatura mudou (p_email): remove a antiga para não ficar uma sobrecarga ambígua
+DROP FUNCTION IF EXISTS public.coupon_check(TEXT, TEXT, UUID);
+
+CREATE OR REPLACE FUNCTION public.coupon_check(p_code TEXT, p_access TEXT, p_exclude_order UUID DEFAULT NULL, p_email TEXT DEFAULT NULL)
 RETURNS JSONB
 LANGUAGE plpgsql
 STABLE
@@ -365,6 +370,7 @@ SET search_path = public
 AS $$
 DECLARE
     v_coupon RECORD;
+    v_email TEXT;
 BEGIN
     -- Mesma normalização do site (lib/coupons.ts): só A-Z, 0-9, _ e -, em maiúsculas
     SELECT * INTO v_coupon
@@ -377,6 +383,25 @@ BEGIN
     IF v_coupon.applies_to_access IS NOT NULL AND v_coupon.applies_to_access <> p_access THEN
         RETURN jsonb_build_object('success', false, 'error', 'coupon_not_applicable');
     END IF;
+
+    -- Cupom exclusivo de quem comprou o Day: pedido pago (kind paid; cortesia e voluntário não contam; estorno
+    -- sai de 'paid') com o MESMO e-mail e acesso day ou both (o combo inclui o Day). Responde só sim/não:
+    -- nenhum dado do pedido do Day é devolvido. Isso é um pequeno oráculo ("este e-mail comprou o Day?"),
+    -- aceito de propósito e mitigado pelo limite de tentativas por IP das rotas públicas.
+    IF v_coupon.requires_day_buyer THEN
+        v_email := nullif(lower(trim(coalesce(p_email, ''))), '');
+        IF v_email IS NULL OR position('@' in v_email) = 0 THEN
+            RETURN jsonb_build_object('success', false, 'error', 'coupon_email_required');
+        END IF;
+        IF NOT EXISTS (
+            SELECT 1 FROM public.orders o
+            WHERE o.status = 'paid' AND o.kind = 'paid' AND o.access IN ('day', 'both')
+              AND lower(trim(o.buyer_email)) = v_email
+        ) THEN
+            RETURN jsonb_build_object('success', false, 'error', 'coupon_not_day_buyer');
+        END IF;
+    END IF;
+
     IF v_coupon.max_uses IS NOT NULL AND public.coupon_uses(v_coupon.id, p_exclude_order) >= v_coupon.max_uses THEN
         RETURN jsonb_build_object('success', false, 'error', 'coupon_exhausted');
     END IF;
@@ -388,7 +413,10 @@ $$;
 -- Prévia para o site (POST /api/coupons/validate): só leitura. Devolve o percentual e, para Pix e
 -- cartão, o desconto e o total já calculados aqui (a tela não repete a fórmula). card = null
 -- quando o ingresso não aceita cartão.
-CREATE OR REPLACE FUNCTION public.coupon_preview(p_code TEXT, p_product_id UUID)
+-- A assinatura mudou (p_email): remove a antiga para não ficar uma sobrecarga ambígua
+DROP FUNCTION IF EXISTS public.coupon_preview(TEXT, UUID);
+
+CREATE OR REPLACE FUNCTION public.coupon_preview(p_code TEXT, p_product_id UUID, p_email TEXT DEFAULT NULL)
 RETURNS JSONB
 LANGUAGE plpgsql
 STABLE
@@ -407,7 +435,7 @@ BEGIN
         RETURN jsonb_build_object('success', false, 'error', 'product_unavailable');
     END IF;
 
-    v_check := public.coupon_check(p_code, v_product.access);
+    v_check := public.coupon_check(p_code, v_product.access, NULL, p_email);
     IF NOT (v_check->>'success')::BOOLEAN THEN
         RETURN v_check;
     END IF;
@@ -532,7 +560,7 @@ BEGIN
     -- Cupom (opcional). Os usos já descontam as reservas vencidas liberadas acima, e o pedido
     -- reaproveitado não conta como uso de si mesmo (quem troca Pix/cartão com o último uso).
     IF nullif(trim(coalesce(p_coupon_code, '')), '') IS NOT NULL THEN
-        v_coupon := public.coupon_check(p_coupon_code, v_product.access, v_reuse_id);
+        v_coupon := public.coupon_check(p_coupon_code, v_product.access, v_reuse_id, v_email);
         IF NOT (v_coupon->>'success')::BOOLEAN THEN
             RETURN v_coupon;
         END IF;
@@ -1491,8 +1519,8 @@ REVOKE EXECUTE ON FUNCTION public.product_is_available(public.ticket_products) F
 REVOKE EXECUTE ON FUNCTION public.create_order(UUID, TEXT, TEXT, TEXT, TEXT[], TEXT, TEXT, INTEGER, INTEGER, TEXT, TEXT, TEXT) FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.coupon_discount_cents(INTEGER, INTEGER) FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.coupon_uses(UUID, UUID) FROM PUBLIC, anon, authenticated;
-REVOKE EXECUTE ON FUNCTION public.coupon_check(TEXT, TEXT, UUID) FROM PUBLIC, anon, authenticated;
-REVOKE EXECUTE ON FUNCTION public.coupon_preview(TEXT, UUID) FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.coupon_check(TEXT, TEXT, UUID, TEXT) FROM PUBLIC, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.coupon_preview(TEXT, UUID, TEXT) FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.confirm_payment(UUID, TEXT, INTEGER, TEXT, TEXT, TEXT) FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.issue_courtesy_ticket(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT) FROM PUBLIC, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.check_in_ticket(TEXT, TEXT) FROM PUBLIC, anon, authenticated;
@@ -1516,8 +1544,8 @@ GRANT EXECUTE ON FUNCTION public.product_is_available(public.ticket_products) TO
 GRANT EXECUTE ON FUNCTION public.create_order(UUID, TEXT, TEXT, TEXT, TEXT[], TEXT, TEXT, INTEGER, INTEGER, TEXT, TEXT, TEXT) TO service_role;
 GRANT EXECUTE ON FUNCTION public.coupon_discount_cents(INTEGER, INTEGER) TO service_role;
 GRANT EXECUTE ON FUNCTION public.coupon_uses(UUID, UUID) TO service_role;
-GRANT EXECUTE ON FUNCTION public.coupon_check(TEXT, TEXT, UUID) TO service_role;
-GRANT EXECUTE ON FUNCTION public.coupon_preview(TEXT, UUID) TO service_role;
+GRANT EXECUTE ON FUNCTION public.coupon_check(TEXT, TEXT, UUID, TEXT) TO service_role;
+GRANT EXECUTE ON FUNCTION public.coupon_preview(TEXT, UUID, TEXT) TO service_role;
 GRANT EXECUTE ON FUNCTION public.confirm_payment(UUID, TEXT, INTEGER, TEXT, TEXT, TEXT) TO service_role;
 GRANT EXECUTE ON FUNCTION public.issue_courtesy_ticket(TEXT, TEXT, TEXT, TEXT, TEXT, TEXT) TO service_role;
 GRANT EXECUTE ON FUNCTION public.check_in_ticket(TEXT, TEXT) TO service_role;
@@ -1575,12 +1603,12 @@ VALUES
 ON CONFLICT (slug) DO NOTHING;
 
 -- ------------------------------------------------------------------------------
--- 12c. CUPOM INICIAL (Rocket Gala 26'): 20% nos ingressos da Gala, sem validade e sem limite de usos.
+-- 12c. CUPOM INICIAL (Rocket Gala 26'): 20% nos ingressos da Gala só para quem comprou o Day, sem validade e sem limite de usos.
 --      Só entra com a tabela vazia: renomear ou pausar o cupom em /admin/products não o recria ao rodar
 --      este arquivo de novo. Mas se a tabela ficar VAZIA (todos os cupons excluídos) e o script rodar
 --      outra vez, o GALA20OFF volta. Código, percentual e regras ficam no painel.
 -- ------------------------------------------------------------------------------
-INSERT INTO public.coupons (code, percent_off, applies_to_access)
-SELECT 'GALA20OFF', 20, 'gala'
+INSERT INTO public.coupons (code, percent_off, applies_to_access, requires_day_buyer)
+SELECT 'GALA20OFF', 20, 'gala', true
 WHERE NOT EXISTS (SELECT 1 FROM public.coupons);
 

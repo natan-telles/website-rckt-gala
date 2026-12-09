@@ -44,6 +44,7 @@ export async function POST(req: NextRequest) {
       percentOff: coupon.percent_off,
       access: coupon.applies_to_access,
       expiresAt: coupon.expires_at,
+      requiresDayBuyer: coupon.requires_day_buyer,
       link: couponShareUrl(getAppUrl(req.nextUrl.origin), coupon.code, 'email'),
     });
     if (!result.success) {

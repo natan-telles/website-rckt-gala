@@ -26,10 +26,11 @@ interface FormState {
   scope: Scope;        // 'all' = qualquer ingresso
   expiresAt: string;   // datetime-local, vazio = sem validade
   maxUses: string;     // vazio = sem limite
+  requiresDayBuyer: boolean; // só quem comprou o Rocket Day (mesmo e-mail)
 }
 
 // Cupom novo nasce valendo só para a Gala, como o GALA20OFF do seed
-const EMPTY: FormState = { code: '', percent: '20', isActive: true, scope: 'gala', expiresAt: '', maxUses: '' };
+const EMPTY: FormState = { code: '', percent: '20', isActive: true, scope: 'gala', expiresAt: '', maxUses: '', requiresDayBuyer: false };
 
 function statusOf(c: AdminCoupon): { label: string; className: string } {
   if (!c.is_active) return { label: 'pausado', className: 'border-red-500/40 text-red-300' };
@@ -78,6 +79,7 @@ export function CouponsPanel({ password }: { password: string }) {
       scope: c.applies_to_access ?? ALL,
       expiresAt: toLocalInput(c.expires_at),
       maxUses: c.max_uses === null ? '' : String(c.max_uses),
+      requiresDayBuyer: c.requires_day_buyer,
     });
 
   const save = async (e: React.FormEvent) => {
@@ -96,6 +98,7 @@ export function CouponsPanel({ password }: { password: string }) {
       applies_to_access: form.scope === ALL ? null : form.scope,
       expires_at: form.expiresAt ? new Date(form.expiresAt).toISOString() : null,
       max_uses: maxUses,
+      requires_day_buyer: form.requiresDayBuyer,
     };
 
     setSaving(true);
@@ -178,6 +181,14 @@ export function CouponsPanel({ password }: { password: string }) {
             </Field>
           </div>
 
+          <label className="flex items-start gap-2 text-[11px] cursor-pointer">
+            <input type="checkbox" className="mt-0.5" checked={form.requiresDayBuyer} onChange={(e) => setForm({ ...form, requiresDayBuyer: e.target.checked })} />
+            <span>
+              Só para quem comprou o ingresso do Rocket Day
+              <span className="block text-[10px] text-[#7A6F66]">O comprador informa o mesmo e-mail da compra do Day (o combo também vale). Cortesia e voluntário não contam.</span>
+            </span>
+          </label>
+
           <details className="group border border-[#2A1A1C] p-3">
             <summary className="cursor-pointer font-label text-[8px] text-[#B8ADA0] select-none">Avançado: escopo, validade e limite de usos</summary>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-4">
@@ -225,6 +236,11 @@ export function CouponsPanel({ password }: { password: string }) {
                     <Badge variant="gold" className="text-[7px] px-2 py-0.5">
                       {c.percent_off}% OFF
                     </Badge>
+                    {c.requires_day_buyer && (
+                      <Badge variant="outline" className="text-[7px] px-2 py-0.5 border-[#C9A45C]/50 text-[#C9A45C]">
+                        só quem comprou o Day
+                      </Badge>
+                    )}
                     <Badge variant="outline" className={`text-[7px] px-2 py-0.5 ${status.className}`}>
                       {status.label}
                     </Badge>

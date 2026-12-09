@@ -359,9 +359,11 @@ export interface CouponEmailPayload {
   expiresAt?: string | null;
   /** Link completo, já com ?cupom= e utm_source=email (couponShareUrl) */
   link: string;
+  /** Cupom exclusivo de quem comprou o Rocket Day: o e-mail pede o mesmo e-mail da compra */
+  requiresDayBuyer?: boolean;
 }
 
-export function getCouponEmailHtml({ code, percentOff, access, expiresAt, link }: Omit<CouponEmailPayload, 'to'>) {
+export function getCouponEmailHtml({ code, percentOff, access, expiresAt, link, requiresDayBuyer }: Omit<CouponEmailPayload, 'to'>) {
   const brand = ticketBranding(access ?? 'both');
   const expires = expiresAt
     ? COUPON.emailExpires(new Date(expiresAt).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'America/Sao_Paulo' }))
@@ -383,6 +385,7 @@ export function getCouponEmailHtml({ code, percentOff, access, expiresAt, link }
       <a href="${escapeHtml(link)}" style="display: inline-block; padding: 14px 28px; background-color: ${C.wine}; border: 1px solid ${C.gold}; color: ${C.ivory}; font-size: 11px; font-weight: 600; letter-spacing: 3px; text-transform: uppercase; text-decoration: none;">${escapeHtml(COUPON.emailButton)}</a>
     </div>
     <p style="font-size: 11px; line-height: 1.6; margin: 16px 0 0 0; color: ${C.muted};">${escapeHtml(`${COUPON.emailScope(access)} ${expires}`.trim())}</p>
+    ${requiresDayBuyer ? `<p style="font-size: 11px; line-height: 1.6; margin: 8px 0 0 0; color: ${C.gold};">${escapeHtml(COUPON.emailDayOnly)}</p>` : ''}
     <p style="font-size: 10px; line-height: 1.6; margin: 8px 0 0 0; color: ${C.dim};">${escapeHtml(COUPON.emailFallback)}</p>
     ${goldLine}
     ${eventInfoHtml(access ?? 'both')}

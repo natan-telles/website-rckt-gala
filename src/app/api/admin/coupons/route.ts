@@ -15,6 +15,7 @@ interface CouponInput {
   applies_to_access?: unknown;
   expires_at?: unknown;
   max_uses?: unknown;
+  requires_day_buyer?: unknown;
 }
 
 export interface AdminCoupon extends Coupon {
@@ -49,6 +50,10 @@ function parseInput(body: CouponInput, partial: boolean) {
   if (has('is_active')) {
     if (typeof body.is_active !== 'boolean') errors.push('Status inválido.');
     else updates.is_active = body.is_active;
+  }
+  if (has('requires_day_buyer')) {
+    if (typeof body.requires_day_buyer !== 'boolean') errors.push('Opção "só quem comprou o Rocket Day" inválida.');
+    else updates.requires_day_buyer = body.requires_day_buyer;
   }
   if (has('applies_to_access')) {
     if (isEmpty(body.applies_to_access)) updates.applies_to_access = null;
@@ -116,7 +121,7 @@ export async function GET(req: NextRequest) {
         expired: c.expires_at ? Date.parse(c.expires_at) <= now : false,
         exhausted: c.max_uses !== null && t.uses >= c.max_uses,
         share_url: couponShareUrl(appUrl, c.code, 'link'),
-        whatsapp_text: couponWhatsAppText(appUrl, c.code, c.percent_off),
+        whatsapp_text: couponWhatsAppText(appUrl, c.code, c.percent_off, c.requires_day_buyer),
       };
     });
 

@@ -25,7 +25,7 @@ export function CouponBanner({ code }: { code: string }) {
       <div className="flex-1 min-w-0">
         <span className="font-label text-[8px] text-[#C9A45C] block">{COUPON.bannerTitle(code)}</span>
         <strong className="font-display text-xl tracking-[0.2em] text-[#F3ECE2] block mt-1 break-all">{code}</strong>
-        <span className="block text-[10px] text-[#B8ADA0] mt-1 leading-relaxed">{COUPON.bannerHint}</span>
+        <span className="block text-[10px] text-[#B8ADA0] mt-1 leading-relaxed">{COUPON.bannerHint} {COUPON.bannerDayHint}</span>
       </div>
       <Button variant="outline" size="sm" onClick={() => void copy(code)} className="gap-1.5 shrink-0">
         {copied === code ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}

@@ -70,7 +70,9 @@ export async function POST(req: NextRequest) {
     if (!productId || !isUuid(productId)) return fail('Escolha um ingresso.', 400);
     if (!isValidCouponCode(code)) return fail(COUPON_ERRORS.coupon_invalid.message, COUPON_ERRORS.coupon_invalid.status, 'coupon_invalid');
 
-    const { data, error } = await createAdminClient().rpc('coupon_preview', { p_code: code, p_product_id: productId });
+    // E-mail (opcional): só cupom exclusivo de quem comprou o Day o usa; a resposta nunca traz dados do pedido
+    const email = typeof body.email === 'string' ? body.email.trim().slice(0, 254) : '';
+    const { data, error } = await createAdminClient().rpc('coupon_preview', { p_code: code, p_product_id: productId, p_email: email || null });
     if (error) {
       console.error('Coupon validate RPC Error:', error.message);
       return fail('Não foi possível validar o cupom agora.', 500);

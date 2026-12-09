@@ -22,6 +22,10 @@ export const COUPON_ERRORS: Record<string, { status: number; message: string }> 
   coupon_invalid: { status: 400, message: 'Cupom inválido ou expirado.' },
   coupon_not_applicable: { status: 400, message: 'Este cupom não vale para este ingresso.' },
   coupon_exhausted: { status: 409, message: 'Este cupom atingiu o limite de usos.' },
+  // Cupom exclusivo de quem comprou o Day. Só sim/não: nada do pedido do Day é revelado (pequeno oráculo
+  // "este e-mail comprou o Day?", aceito e mitigado pelo limite de tentativas por IP).
+  coupon_email_required: { status: 400, message: 'Informe o e-mail da compra do Rocket Day e clique em Aplicar.' },
+  coupon_not_day_buyer: { status: 400, message: 'Este cupom é exclusivo para quem comprou o ingresso do Rocket Day. Use o mesmo e-mail da compra.' },
 };
 
 /**
@@ -40,8 +44,8 @@ export function couponShareUrl(appUrl: string, code: string, channel: CouponChan
   return `${appUrl.replace(/\/$/, '')}/?cupom=${encodeURIComponent(code)}&utm_source=${channel}#ingressos`;
 }
 
-export function couponWhatsAppText(appUrl: string, code: string, percentOff: number): string {
-  return COUPON.whatsappMessage(code, percentOff, couponShareUrl(appUrl, code, 'whatsapp'));
+export function couponWhatsAppText(appUrl: string, code: string, percentOff: number, requiresDayBuyer = false): string {
+  return COUPON.whatsappMessage(code, percentOff, couponShareUrl(appUrl, code, 'whatsapp'), requiresDayBuyer);
 }
 
 /** Abre o WhatsApp com a mensagem pronta (sem escolher o contato; envio é unitário, pelo próprio admin) */

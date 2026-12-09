@@ -161,8 +161,12 @@ export const COUPON = {
   bannerTitle: (code: string) => `Cupom ${code} recebido`,
   bannerHint: 'O desconto é conferido ao escolher o ingresso, nos ingressos que o cupom cobre.',
   /** Mensagem pronta para colar no WhatsApp; `url` já leva ?cupom= e utm_source=whatsapp */
-  whatsappMessage: (code: string, percentOff: number, url: string) =>
-    `Oi! Separei ${percentOff}% de desconto para você na ${GALA.name} (${GALA.dateShort}). Use o cupom ${code} na hora de pagar ou entre direto por este link: ${url}`,
+  whatsappMessage: (code: string, percentOff: number, url: string, requiresDayBuyer = false) =>
+    `Oi! Separei ${percentOff}% de desconto para você na ${GALA.name} (${GALA.dateShort}). Use o cupom ${code} na hora de pagar ou entre direto por este link: ${url}` +
+    (requiresDayBuyer ? ` O cupom é exclusivo para quem comprou o ${DAY.name}: use o mesmo e-mail da compra.` : ''),
+  /** Aviso curto do banner: o banner não consulta o servidor, então o texto é genérico */
+  bannerDayHint: `Se o cupom for exclusivo, use no pagamento o e-mail da compra do ${DAY.name}.`,
+  emailDayOnly: `Cupom exclusivo para quem comprou o ${DAY.name}: use o mesmo e-mail da compra no pagamento.`,
   emailSubject: (percentOff: number) => `✨ Seu cupom de ${percentOff}% de desconto · ${BRAND.title}`,
   emailScript: 'Um presente para você',
   emailIntro: (percentOff: number) => `Você ganhou ${percentOff}% de desconto nos ingressos. Use o cupom abaixo na hora de pagar.`,

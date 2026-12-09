@@ -83,6 +83,8 @@ export interface Coupon {
   expires_at: string | null;
   /** null = sem limite de usos */
   max_uses: number | null;
+  /** true = só vale com o e-mail de quem comprou o Rocket Day (pedido pago, acesso day ou both) */
+  requires_day_buyer: boolean;
 }
 
 export interface Ticket {

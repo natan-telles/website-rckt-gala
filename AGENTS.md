@@ -80,7 +80,7 @@ npm run build        # só quando mexer em config, cache ou rotas
 - `page_views`: acessos, uma linha por sessão × página × dia (`hits`, `source`, `referrer_host`; `country/region/city` só com consentimento). Funções: `track_page_view` (upsert), `analytics_traffic` (agregados + limpeza de 180 dias).
 - Funções SQL atômicas: `create_order` (reserva 30 min), `confirm_payment` (idempotente), `revoke_payment` (estorno), `expire_stale_orders`, `issue_courtesy_ticket`, `check_in_ticket`. Painel: `admin_stats`, `admin_search_orders`, `analytics_summary`.
 - Premiação: `award_categories` (`kind` online | live, `is_active` + `voting_closes_at`), `award_nominees`, `award_votes` (UNIQUE voter_phone + category_id). Funções: `cast_vote` (cédula inteira, idempotente), `award_vote_counts`, `award_results` (só admin), `close_award_voting`, `award_anonymize` (pós-evento).
-- Cupons: `coupons` (código, `percent_off`, escopo `applies_to_access`, `expires_at`, `max_uses`); `orders.coupon_id/coupon_code/discount_cents` e `amount_cents` já com desconto. Regra única em `coupon_check`: `create_order` aplica, `coupon_preview` só mostra.
+- Cupons: `coupons` (código, `percent_off`, escopo `applies_to_access`, `expires_at`, `max_uses`); `requires_day_buyer` (só quem tem pedido Day pago com o mesmo e-mail); `orders.coupon_id/coupon_code/discount_cents` e `amount_cents` já com desconto. Regra única em `coupon_check`: `create_order` aplica, `coupon_preview` só mostra.
 - Fluxo: `create_order` → cobrança no gateway → webhook **ou** polling → `confirmPayment` (service) → `confirm_payment` (SQL) → e-mail com QR + PDF.
 
 ## Regras e armadilhas (leia antes de editar)
@@ -97,7 +97,7 @@ npm run build        # só quando mexer em config, cache ou rotas
 9. **Fontes do PDF** são lidas do disco e vão para a Vercel por `outputFileTracingIncludes` em `next.config.ts`. Fonte nova = adicionar lá também.
 10. Idioma: código em inglês, comentários, UI, e-mails e commits em **português do Brasil**. Commits curtos no imperativo, sem rodapés de atribuição.
 11. **Normalização do código de cupom existe em dois lugares**: TS (`lib/coupons.ts`) e SQL (`coupon_check`). Mexeu em um, sincronize o outro.
-12. **`create_order` tem 12 argumentos.** Qualquer edição na assinatura exige atualizar o `DROP FUNCTION`, o `REVOKE` e o `GRANT` com a assinatura completa nos dois schemas e na migration.
+12. **`create_order` tem 12 argumentos.** Qualquer edição na assinatura exige atualizar o `DROP FUNCTION`, o `REVOKE` e o `GRANT` com a assinatura completa nos dois schemas e na migration. O mesmo vale para `coupon_check(TEXT, TEXT, UUID, TEXT)` e `coupon_preview(TEXT, UUID, TEXT)`, cujas assinaturas já mudaram uma vez (DROP da antiga, REVOKE/GRANT da nova).
 
 ## Como economizar contexto neste repo
 
