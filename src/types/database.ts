@@ -145,6 +145,8 @@ export interface AwardCategory {
   voting_closes_at: string | null;
   /** Aceita "Outra pessoa" (nome livre) na cédula; só vale para kind = 'online' */
   allow_write_in: boolean;
+  /** Pessoas escolhidas por voto: 1 (padrão) ou 2 (categorias de dupla) */
+  pick_count: 1 | 2;
 }
 
 export interface AwardNominee {
@@ -164,6 +166,8 @@ export interface AwardVote {
   category_id: string;
   /** null = voto em nome livre (write_in_*) */
   nominee_id: string | null;
+  /** Só em voto de dupla: o outro indicado do par (sempre maior que nominee_id) */
+  nominee2_id: string | null;
   voter_name: string;
   /** Só dígitos: chave de unicidade por categoria */
   voter_phone: string;
@@ -194,13 +198,18 @@ export interface PublicAwardCategory {
   group_label: string | null;
   voting_closes_at: string | null;
   allow_write_in: boolean;
+  pick_count: 1 | 2;
   nominees: PublicAwardNominee[];
 }
 
-/** Item da cédula: indicado cadastrado (nomineeId) ou nome livre (writeIn + @ opcional) */
+/**
+ * Item da cédula: indicado cadastrado (nomineeId), dupla (nomineeIds, só em categoria com pick_count = 2)
+ * ou nome livre (writeIn + @ opcional)
+ */
 export interface BallotVote {
   categoryId: string;
   nomineeId?: string;
+  nomineeIds?: [string, string];
   writeIn?: string;
   writeInInstagram?: string | null;
 }
@@ -235,8 +244,12 @@ export interface AwardResults {
     votingClosesAt: string | null;
     open: boolean;
     allowWriteIn: boolean;
+    pickCount: 1 | 2;
     total: number;
+    /** Em categoria de dupla, votes = participações em pares da pessoa */
     nominees: Array<{ id: string; name: string; subtitle: string | null; isActive: boolean; votes: number }>;
+    /** Ranking dos pares (só pickCount = 2); b null = voto avulso anterior à dupla */
+    pairs: Array<{ a: { id: string; name: string }; b: { id: string; name: string } | null; votes: number }>;
     /** Votos em nome livre ainda não promovidos a indicado */
     writeInVotes: number;
     /** Nomes livres agrupados pela chave normalizada (name = grafia mais frequente) */

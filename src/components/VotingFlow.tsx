@@ -14,9 +14,15 @@ import { Input } from './ui/input';
 type Step = 'identify' | 'vote' | 'review' | 'done';
 type VotingData = NonNullable<VotingResponse['data']>;
 
-/** Escolha numa categoria: indicado cadastrado ou nome livre ("Outra pessoa") */
-type Choice = { nomineeId: string } | { writeIn: string; writeInInstagram: string };
+/**
+ * Escolha numa categoria: indicado cadastrado, dupla (nomineeIds, do escolhido há mais tempo para o mais
+ * recente; só em categoria com pick_count = 2) ou nome livre ("Outra pessoa")
+ */
+type Choice = { nomineeId: string } | { nomineeIds: string[] } | { writeIn: string; writeInInstagram: string };
 type WriteInChoice = Extract<Choice, { writeIn: string }>;
+type PairChoice = Extract<Choice, { nomineeIds: string[] }>;
+
+const PAIR_SIZE = 2;
 
 const MIN_WRITE_IN = 3;
 const MAX_WRITE_IN = 80;
@@ -27,11 +33,25 @@ const INSTAGRAM_RE = /^@?[a-zA-Z0-9._]{1,30}$/;
 const isValidInstagram = (value: string) => value.trim() === '' || INSTAGRAM_RE.test(value.trim());
 
 const isWriteIn = (c: Choice | undefined): c is WriteInChoice => !!c && 'writeIn' in c;
-// Conta como voto: indicado escolhido ou nome livre com tamanho mínimo e @ válido (ou vazio)
-const isComplete = (c: Choice | undefined) =>
-  !!c && (!isWriteIn(c) || (c.writeIn.trim().length >= MIN_WRITE_IN && isValidInstagram(c.writeInInstagram)));
+const isPair = (c: Choice | undefined): c is PairChoice => !!c && 'nomineeIds' in c;
+
+// Conta como voto: categoria de dupla com as duas pessoas; senão indicado escolhido ou nome livre
+// com tamanho mínimo e @ válido (ou vazio)
+const isComplete = (category: PublicAwardCategory, c: Choice | undefined) => {
+  if (!c) return false;
+  if (category.pick_count === PAIR_SIZE) return isPair(c) && c.nomineeIds.length === PAIR_SIZE;
+  if (isPair(c)) return false;
+  return !isWriteIn(c) || (c.writeIn.trim().length >= MIN_WRITE_IN && isValidInstagram(c.writeInInstagram));
+};
+
+// Marca/desmarca uma pessoa da dupla; um terceiro toque substitui a escolhida há mais tempo
+function togglePairMember(current: string[], id: string): string[] {
+  if (current.includes(id)) return current.filter((x) => x !== id);
+  return current.length < PAIR_SIZE ? [...current, id] : [...current.slice(1), id];
+}
 
 function toBallotVote(categoryId: string, c: Choice): BallotVote {
+  if (isPair(c)) return { categoryId, nomineeIds: [c.nomineeIds[0], c.nomineeIds[1]] };
   if (!isWriteIn(c)) return { categoryId, nomineeId: c.nomineeId };
   return { categoryId, writeIn: c.writeIn.trim(), writeInInstagram: c.writeInInstagram.trim() || null };
 }
@@ -154,7 +174,7 @@ function Ballot({ data }: { data: VotingData }) {
   const [result, setResult] = useState<CastVoteResult | null>(null);
 
   const current = categories[index];
-  const chosen = categories.filter((c) => isComplete(choices[c.id]));
+  const chosen = categories.filter((c) => isComplete(c, choices[c.id]));
   const chosenCount = chosen.length;
 
   const startVoting = (e: React.FormEvent) => {
@@ -285,7 +305,7 @@ function Ballot({ data }: { data: VotingData }) {
         <button type="button" onClick={skip} className="font-label text-[8px] text-[#7A6F66] hover:text-[#F3ECE2]">
           Pular
         </button>
-        <Button type="button" variant="gold" size="sm" disabled={!isComplete(choices[current.id])} onClick={goNext}>
+        <Button type="button" variant="gold" size="sm" disabled={!isComplete(current, choices[current.id])} onClick={goNext}>
           <span>{index + 1 < categories.length ? 'Próxima' : 'Revisar'}</span>
           <ArrowRight />
         </Button>
@@ -296,13 +316,19 @@ function Ballot({ data }: { data: VotingData }) {
 
 // Texto da revisão: nome do indicado, ou o nome digitado marcado como "outra pessoa"; null = sem voto
 function choiceLabel(category: PublicAwardCategory, choice: Choice | undefined) {
-  if (!isComplete(choice) || !choice) return null;
+  if (!choice || !isComplete(category, choice)) return null;
+  if (isPair(choice)) {
+    const names = choice.nomineeIds.map((id) => category.nominees.find((n) => n.id === id)?.name);
+    return names.every(Boolean) ? names.join(AWARDS.pairJoin) : null;
+  }
   if (isWriteIn(choice)) return `${choice.writeIn.trim()} · ${AWARDS.writeInTag}`;
   return category.nominees.find((n) => n.id === choice.nomineeId)?.name ?? null;
 }
 
 function CategoryStep({ category, position, total, chosen, onChoose }: { category: PublicAwardCategory; position: number; total: number; chosen: Choice | undefined; onChoose: (choice: Choice) => void }) {
   const writeIn = isWriteIn(chosen) ? chosen : null;
+  const isPairCategory = category.pick_count === PAIR_SIZE;
+  const pairIds = isPair(chosen) ? chosen.nomineeIds : [];
   return (
     <section>
       <div className="text-center mb-6">
@@ -313,11 +339,22 @@ function CategoryStep({ category, position, total, chosen, onChoose }: { categor
         <h2 className="font-display text-2xl mt-2">{category.name}</h2>
         {category.description && <p className="text-xs text-[#B8ADA0] mt-3 leading-loose max-w-md mx-auto font-light">{category.description}</p>}
       </div>
+      {isPairCategory && (
+        // Contador fixo no topo para continuar visível ao rolar a lista no celular
+        <div className="sticky top-0 z-10 -mx-1 px-1 py-2 mb-3 bg-[#0E0B0C]/95 backdrop-blur-sm text-center border-b border-[#2A1A1C]" aria-live="polite">
+          <span className="font-label text-[8px] text-[#C9A45C] block">{AWARDS.pairCounter(pairIds.length)}</span>
+          <span className="text-[10px] text-[#B8ADA0] block mt-0.5">{AWARDS.pairHint}</span>
+        </div>
+      )}
       <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-        {category.nominees.map((n) => (
-          <NomineeCard key={n.id} nominee={n} selected={!!chosen && !isWriteIn(chosen) && chosen.nomineeId === n.id} onSelect={() => onChoose({ nomineeId: n.id })} />
-        ))}
-        {category.allow_write_in && <WriteInCard selected={!!writeIn} onSelect={() => onChoose(writeIn ?? EMPTY_WRITE_IN)} />}
+        {category.nominees.map((n) =>
+          isPairCategory ? (
+            <NomineeCard key={n.id} nominee={n} selected={pairIds.includes(n.id)} onSelect={() => onChoose({ nomineeIds: togglePairMember(pairIds, n.id) })} />
+          ) : (
+            <NomineeCard key={n.id} nominee={n} selected={!!chosen && !isWriteIn(chosen) && !isPair(chosen) && chosen.nomineeId === n.id} onSelect={() => onChoose({ nomineeId: n.id })} />
+          )
+        )}
+        {category.allow_write_in && !isPairCategory && <WriteInCard selected={!!writeIn} onSelect={() => onChoose(writeIn ?? EMPTY_WRITE_IN)} />}
       </div>
       {writeIn && (
         <div className="mt-4 gala-frame--thin bg-[#0E0B0C] p-4 space-y-2">

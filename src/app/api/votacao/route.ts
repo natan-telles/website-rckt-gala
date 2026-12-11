@@ -67,10 +67,11 @@ export async function GET() {
         group_label: c.group_label,
         voting_closes_at: c.voting_closes_at,
         allow_write_in: c.allow_write_in,
+        pick_count: c.pick_count,
         nominees: c.award_nominees.filter((n) => n.is_active).map((n) => ({ id: n.id, name: n.name, subtitle: n.subtitle, image_url: n.image_url })),
       }))
       // Categoria sem indicado ainda não está pronta para voto
-      .filter((c) => c.nominees.length > 0);
+      .filter((c) => c.nominees.length >= (c.pick_count ?? 1));
     const live = rows.filter((c) => c.kind === 'live').map((c) => ({ id: c.id, name: c.name, description: c.description }));
     const closesAt = inWindow.reduce<string | null>(
       (max, c) => (c.voting_closes_at && (!max || Date.parse(c.voting_closes_at) > Date.parse(max)) ? c.voting_closes_at : max),
@@ -102,6 +103,8 @@ function parseBallot(body: Partial<CastVoteInput>) {
       const vote = parseVote(v);
       if (vote === 'bad_instagram') {
         errors.push('@ do Instagram inválido: use só letras, números, ponto e sublinhado.');
+      } else if (vote === 'same_nominee') {
+        errors.push('Escolha duas pessoas diferentes para formar a dupla.');
       } else if (vote) {
         byCategory.set(vote.categoryId, vote);
       }
@@ -115,10 +118,17 @@ function parseBallot(body: Partial<CastVoteInput>) {
 
 // Item da cédula normalizado para o cast_vote; null = item inválido (descartado em silêncio, como antes).
 // 'bad_instagram' = nome livre válido com @ digitado errado: vira erro, nunca perde o voto em silêncio.
-function parseVote(v: unknown): BallotVote | null | 'bad_instagram' {
+// 'same_nominee' = dupla com o mesmo indicado duas vezes: também vira erro.
+function parseVote(v: unknown): BallotVote | null | 'bad_instagram' | 'same_nominee' {
   if (!v || typeof v !== 'object') return null;
-  const { categoryId, nomineeId, writeIn, writeInInstagram } = v as Partial<BallotVote>;
+  const { categoryId, nomineeId, nomineeIds, writeIn, writeInInstagram } = v as Partial<BallotVote>;
   if (!isUuid(String(categoryId))) return null;
+  if (nomineeIds !== undefined) {
+    if (!Array.isArray(nomineeIds) || nomineeIds.length !== 2 || !nomineeIds.every((id) => typeof id === 'string' && isUuid(id))) return null;
+    // A dupla precisa de duas pessoas diferentes (a conferência definitiva da categoria é do cast_vote)
+    if (nomineeIds[0].toLowerCase() === nomineeIds[1].toLowerCase()) return 'same_nominee';
+    return { categoryId: categoryId as string, nomineeIds: [nomineeIds[0], nomineeIds[1]] };
+  }
   if (nomineeId !== undefined) return isUuid(String(nomineeId)) ? { categoryId: categoryId as string, nomineeId } : null;
 
   const name = parseWriteIn(writeIn);

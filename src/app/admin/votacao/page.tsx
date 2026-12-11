@@ -22,6 +22,7 @@ interface CategoryForm {
   votingClosesAt: string; // datetime-local
   isActive: boolean;
   allowWriteIn: boolean;
+  pickCount: '1' | '2';
 }
 
 /** Nome livre da apuração sendo promovido a indicado (mini-form inline) */
@@ -46,7 +47,7 @@ interface NomineeForm {
 
 const emptyNominee = (categoryId: string, sortOrder: number): NomineeForm => ({ categoryId, name: '', subtitle: '', imageUrl: '', sortOrder: String(sortOrder) });
 
-const EMPTY_CATEGORY: CategoryForm = { slug: '', name: '', description: '', groupLabel: '', kind: 'online', sortOrder: '10', votingClosesAt: '', isActive: true, allowWriteIn: true };
+const EMPTY_CATEGORY: CategoryForm = { slug: '', name: '', description: '', groupLabel: '', kind: 'online', sortOrder: '10', votingClosesAt: '', isActive: true, allowWriteIn: true, pickCount: '1' };
 
 function toLocalInput(iso: string | null) {
   if (!iso) return '';
@@ -101,6 +102,7 @@ function VotingPanel({ password }: { password: string }) {
     setForm({
       id: c.id, slug: c.slug, name: c.name, description: c.description ?? '', groupLabel: c.group_label ?? '', kind: c.kind,
       sortOrder: String(c.sort_order), votingClosesAt: toLocalInput(c.voting_closes_at), isActive: c.is_active, allowWriteIn: c.allow_write_in,
+      pickCount: String(c.pick_count) as CategoryForm['pickCount'],
     });
 
   const saveCategory = async (e: React.FormEvent) => {
@@ -117,6 +119,7 @@ function VotingPanel({ password }: { password: string }) {
       voting_closes_at: form.votingClosesAt ? new Date(form.votingClosesAt).toISOString() : null,
       is_active: form.isActive,
       allow_write_in: form.allowWriteIn,
+      pick_count: Number(form.pickCount),
     };
     setSaving(true);
     const json = await adminFetch(password, '/api/admin/votacao', { method: form.id ? 'PATCH' : 'POST', body: JSON.stringify(payload) });
@@ -257,6 +260,15 @@ function VotingPanel({ password }: { password: string }) {
               </Select>
             </Field>
             <Field label="Encerra em"><input type="datetime-local" value={form.votingClosesAt} onChange={(e) => setForm({ ...form, votingClosesAt: e.target.value })} className="input-gala" /></Field>
+            <Field label="Escolhas por voto (1 ou 2)">
+              <Select value={form.pickCount} onValueChange={(v) => setForm({ ...form, pickCount: v as CategoryForm['pickCount'] })}>
+                <SelectTrigger className="input-gala"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="1">1 pessoa</SelectItem>
+                  <SelectItem value="2">2 pessoas (dupla)</SelectItem>
+                </SelectContent>
+              </Select>
+            </Field>
             <Field label="Status">
               <div className="flex items-center gap-4 h-full text-[11px]">
                 <label className="flex items-center gap-2 cursor-pointer"><input type="checkbox" checked={form.isActive} onChange={(e) => setForm({ ...form, isActive: e.target.checked })} /> Ativa</label>
@@ -278,6 +290,7 @@ function VotingPanel({ password }: { password: string }) {
                   <div className="flex items-center gap-2 flex-wrap">
                     <span className="font-display text-sm normal-case tracking-normal">{c.name}</span>
                     <CategoryStatus c={c} />
+                    {c.pick_count === 2 && <Badge variant="outline" className="text-[7px] px-2 py-0.5 border-[#C9A45C]/50 text-[#C9A45C]">dupla</Badge>}
                     {c.kind === 'online' && c.allow_write_in && <Badge variant="muted" className="text-[7px] px-2 py-0.5">nome livre</Badge>}
                   </div>
                   <span className="text-[10px] text-[#B8ADA0] block mt-1">
@@ -306,7 +319,7 @@ function VotingPanel({ password }: { password: string }) {
                     <div key={n.id} className={`flex items-center justify-between gap-3 text-xs ${n.is_active ? '' : 'opacity-50'}`}>
                       <div className="min-w-0">
                         <span className="block truncate">{n.name}{n.subtitle ? <span className="text-[#7A6F66]"> · {n.subtitle}</span> : null}</span>
-                        <span className="text-[9px] text-[#7A6F66]">{n.votes} {n.votes === 1 ? 'voto' : 'votos'}{n.image_url ? ' · com foto' : ''}</span>
+                        <span className="text-[9px] text-[#7A6F66]">{n.votes} {c.pick_count === 2 ? (n.votes === 1 ? 'participação' : 'participações') : n.votes === 1 ? 'voto' : 'votos'}{n.image_url ? ' · com foto' : ''}</span>
                       </div>
                       <div className="flex items-center gap-1 shrink-0">
                         <Button variant="ghost" size="sm" onClick={() => editNominee(n)} className="border border-[#2A1A1C] hover:border-[#C9A45C]">Editar</Button>
@@ -394,9 +407,13 @@ function ResultsPanel({ results, onPromote }: { results: AwardResults; onPromote
       <div className="grid md:grid-cols-2 gap-4">
         {results.categories.filter((c) => c.kind === 'online').map((c) => {
           // Líder = todos com a maior contagem; mais de um = empate (a liderança decide)
-          const top = Math.max(...c.nominees.map((n) => n.votes), 0);
-          const leaders = top > 0 ? c.nominees.filter((n) => n.votes === top).length : 0;
+          // Em dupla, o ranking que decide é o dos pares; o por pessoa é só participações
+          const isPairCategory = c.pickCount === 2;
+          const ranking = isPairCategory ? c.pairs : c.nominees;
+          const top = Math.max(...ranking.map((n) => n.votes), 0);
+          const leaders = top > 0 ? ranking.filter((n) => n.votes === top).length : 0;
           const max = Math.max(top, 1);
+          const personTop = Math.max(...c.nominees.map((n) => n.votes), 0);
           return (
             <div key={c.id} className="bg-[#0E0B0C] border border-[#2A1A1C] p-4 space-y-2">
               <div className="flex items-center justify-between gap-2">
@@ -406,13 +423,26 @@ function ResultsPanel({ results, onPromote }: { results: AwardResults; onPromote
                 </span>
                 <span className="text-[9px] text-[#7A6F66]">{c.total} {c.total === 1 ? 'voto' : 'votos'}</span>
               </div>
+              {isPairCategory && c.pairs.map((p) => (
+                <div key={`${p.a.id}-${p.b?.id ?? 'solo'}`}>
+                  <div className="flex items-center justify-between gap-2 text-[11px] mb-1">
+                    <span className={top > 0 && p.votes === top ? 'text-[#C9A45C]' : ''}>
+                      {p.a.name}{p.b ? ` + ${p.b.name}` : ''}{!p.b && <span className="text-[#7A6F66]"> (voto avulso)</span>}
+                    </span>
+                    <span>{p.votes} {p.votes === 1 ? 'voto' : 'votos'}</span>
+                  </div>
+                  <Bar value={p.votes} max={max} />
+                </div>
+              ))}
+              {isPairCategory && !c.pairs.length && <p className="text-[10px] text-[#7A6F66]">Nenhum voto em dupla ainda.</p>}
+              {isPairCategory && c.nominees.length > 0 && <span className="font-label text-[7px] text-[#7A6F66] block pt-2">Participações em pares, por pessoa</span>}
               {c.nominees.map((n) => (
                 <div key={n.id} className={n.isActive ? '' : 'opacity-50'}>
                   <div className="flex items-center justify-between gap-2 text-[11px] mb-1">
-                    <span className={top > 0 && n.votes === top ? 'text-[#C9A45C]' : ''}>{n.name}</span>
+                    <span className={!isPairCategory && top > 0 && n.votes === top ? 'text-[#C9A45C]' : ''}>{n.name}</span>
                     <span>{n.votes}</span>
                   </div>
-                  <Bar value={n.votes} max={max} />
+                  <Bar value={n.votes} max={isPairCategory ? Math.max(personTop, 1) : max} />
                 </div>
               ))}
               {!c.nominees.length && <p className="text-[10px] text-[#7A6F66]">Sem indicados.</p>}

@@ -206,9 +206,12 @@ CREATE TABLE IF NOT EXISTS public.award_categories (
     -- NULL = sem data limite (fecha só com is_active = false)
     voting_closes_at TIMESTAMP WITH TIME ZONE,
     -- Aceita "Outra pessoa" (nome livre) na cédula; só vale para kind = 'online'
-    allow_write_in BOOLEAN NOT NULL DEFAULT true
+    allow_write_in BOOLEAN NOT NULL DEFAULT true,
+    -- Quantas pessoas o votante escolhe por voto: 1 (padrão) ou 2 (categorias de dupla)
+    pick_count INTEGER NOT NULL DEFAULT 1 CHECK (pick_count IN (1, 2))
 );
 ALTER TABLE public.award_categories ADD COLUMN IF NOT EXISTS allow_write_in BOOLEAN NOT NULL DEFAULT true;
+ALTER TABLE public.award_categories ADD COLUMN IF NOT EXISTS pick_count INTEGER NOT NULL DEFAULT 1 CHECK (pick_count IN (1, 2));
 
 CREATE TABLE IF NOT EXISTS public.award_nominees (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -226,11 +229,15 @@ CREATE INDEX IF NOT EXISTS idx_award_nominees_category ON public.award_nominees 
 -- Sem ON DELETE CASCADE: categoria/indicado com voto não pode ser excluído (desative).
 -- Voto em indicado: nominee_id preenchido. Voto em nome livre ("Outra pessoa"): nominee_id NULL
 -- e write_in_* preenchidos; o painel pode promover o nome a indicado (award_promote_write_in).
+-- Voto em dupla (categoria com pick_count = 2): nominee_id e nominee2_id preenchidos, sempre em ordem
+-- canônica (nominee2_id > nominee_id), então (A, B) e (B, A) são o mesmo par. Voto só com nominee_id
+-- (anterior à dupla) continua válido.
 CREATE TABLE IF NOT EXISTS public.award_votes (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     created_at TIMESTAMP WITH TIME ZONE DEFAULT timezone('utc'::text, now()) NOT NULL,
     category_id UUID NOT NULL REFERENCES public.award_categories(id),
     nominee_id UUID REFERENCES public.award_nominees(id),
+    nominee2_id UUID REFERENCES public.award_nominees(id),
     voter_name TEXT NOT NULL,
     voter_phone TEXT NOT NULL,                     -- só dígitos: chave de unicidade por categoria
     voter_email TEXT NOT NULL,
@@ -240,8 +247,11 @@ CREATE TABLE IF NOT EXISTS public.award_votes (
     write_in_instagram TEXT,                       -- sem @, minúsculo, opcional
     UNIQUE (voter_phone, category_id),
     CONSTRAINT award_votes_target_check CHECK (
-        (nominee_id IS NOT NULL AND write_in_name IS NULL AND write_in_key IS NULL AND write_in_instagram IS NULL)
-        OR (nominee_id IS NULL AND write_in_name IS NOT NULL AND write_in_key IS NOT NULL AND char_length(write_in_name) BETWEEN 3 AND 80)
+        (nominee2_id IS NULL AND (
+            (nominee_id IS NOT NULL AND write_in_name IS NULL AND write_in_key IS NULL AND write_in_instagram IS NULL)
+            OR (nominee_id IS NULL AND write_in_name IS NOT NULL AND write_in_key IS NOT NULL AND char_length(write_in_name) BETWEEN 3 AND 80)
+        ))
+        OR (nominee_id IS NOT NULL AND nominee2_id > nominee_id AND write_in_name IS NULL AND write_in_key IS NULL AND write_in_instagram IS NULL)
     )
 );
 ALTER TABLE public.award_votes ALTER COLUMN nominee_id DROP NOT NULL;
@@ -249,13 +259,18 @@ ALTER TABLE public.award_votes
     ADD COLUMN IF NOT EXISTS write_in_name TEXT,
     ADD COLUMN IF NOT EXISTS write_in_key TEXT,
     ADD COLUMN IF NOT EXISTS write_in_instagram TEXT;
+ALTER TABLE public.award_votes ADD COLUMN IF NOT EXISTS nominee2_id UUID REFERENCES public.award_nominees(id);
 ALTER TABLE public.award_votes DROP CONSTRAINT IF EXISTS award_votes_target_check;
 ALTER TABLE public.award_votes ADD CONSTRAINT award_votes_target_check CHECK (
-    (nominee_id IS NOT NULL AND write_in_name IS NULL AND write_in_key IS NULL AND write_in_instagram IS NULL)
-    OR (nominee_id IS NULL AND write_in_name IS NOT NULL AND write_in_key IS NOT NULL AND char_length(write_in_name) BETWEEN 3 AND 80)
+    (nominee2_id IS NULL AND (
+        (nominee_id IS NOT NULL AND write_in_name IS NULL AND write_in_key IS NULL AND write_in_instagram IS NULL)
+        OR (nominee_id IS NULL AND write_in_name IS NOT NULL AND write_in_key IS NOT NULL AND char_length(write_in_name) BETWEEN 3 AND 80)
+    ))
+    OR (nominee_id IS NOT NULL AND nominee2_id > nominee_id AND write_in_name IS NULL AND write_in_key IS NULL AND write_in_instagram IS NULL)
 );
 
 CREATE INDEX IF NOT EXISTS idx_award_votes_category_nominee ON public.award_votes (category_id, nominee_id);
+CREATE INDEX IF NOT EXISTS idx_award_votes_category_pair ON public.award_votes (category_id, nominee_id, nominee2_id);
 CREATE INDEX IF NOT EXISTS idx_award_votes_email ON public.award_votes (voter_email);
 CREATE INDEX IF NOT EXISTS idx_award_votes_ip ON public.award_votes (ip);
 CREATE INDEX IF NOT EXISTS idx_award_votes_write_in ON public.award_votes (category_id, write_in_key) WHERE write_in_key IS NOT NULL;
@@ -1197,6 +1212,7 @@ $$;
 
 -- Contagem agregada no banco (o painel nunca carrega os votos um a um).
 -- nominee_id NULL = votos em nome livre da categoria.
+-- Voto em dupla conta uma vez para cada pessoa do par (participações), por isso o UNION ALL.
 CREATE OR REPLACE FUNCTION public.award_vote_counts()
 RETURNS TABLE (category_id UUID, nominee_id UUID, votes BIGINT)
 LANGUAGE sql
@@ -1204,9 +1220,13 @@ STABLE
 SECURITY DEFINER
 SET search_path = public
 AS $$
-    SELECT v.category_id, v.nominee_id, count(*) AS votes
-    FROM public.award_votes v
-    GROUP BY v.category_id, v.nominee_id;
+    SELECT t.category_id, t.nominee_id, count(*) AS votes
+    FROM (
+        SELECT v.category_id, v.nominee_id FROM public.award_votes v
+        UNION ALL
+        SELECT v.category_id, v.nominee2_id FROM public.award_votes v WHERE v.nominee2_id IS NOT NULL
+    ) t
+    GROUP BY t.category_id, t.nominee_id;
 $$;
 
 -- Encerra agora todas as categorias online ainda abertas; devolve quantas fechou
@@ -1248,6 +1268,9 @@ $$;
 
 -- Grava a cédula inteira de uma vez. Cada item é {"categoryId": uuid, "nomineeId": uuid}
 -- ou, em nome livre, {"categoryId": uuid, "writeIn": "Nome", "writeInInstagram": "opcional"}.
+-- Em categoria de dupla (pick_count = 2) o item é {"categoryId": uuid, "nomineeIds": [uuid, uuid]}:
+-- exige 2 indicados ativos e distintos da categoria e grava o par ordenado (A,B = B,A). Nessa categoria
+-- nomineeId único e nome livre são rejeitados.
 -- Um voto por telefone por categoria: repetir devolve already_voted (nunca sobrescreve).
 -- Categoria fechada/inexistente, indicado inválido ou nome livre fora da regra entram em rejected.
 -- Nome livre igual a um indicado ativo (award_normalize_name) vira voto nesse indicado.
@@ -1271,6 +1294,9 @@ DECLARE
     v_category public.award_categories%ROWTYPE;
     v_category_id UUID;
     v_nominee_id UUID;
+    v_nominee2_id UUID;
+    v_a UUID;
+    v_b UUID;
     v_write_in TEXT;
     v_key TEXT;
     v_insta TEXT;
@@ -1298,6 +1324,7 @@ BEGIN
         END IF;
         v_category_id := (v_item->>'categoryId')::UUID;
         v_nominee_id := NULL;
+        v_nominee2_id := NULL;
         v_write_in := NULL;
         v_key := NULL;
         v_insta := NULL;
@@ -1308,7 +1335,30 @@ BEGIN
             CONTINUE;
         END IF;
 
-        IF v_item ? 'nomineeId' THEN
+        IF v_category.pick_count = 2 THEN
+            -- Dupla: exatamente 2 ids distintos, ambos indicados ativos desta categoria
+            IF jsonb_typeof(v_item->'nomineeIds') IS DISTINCT FROM 'array' THEN
+                v_rejected := v_rejected || v_category_id::TEXT;
+                CONTINUE;
+            END IF;
+            IF jsonb_array_length(v_item->'nomineeIds') <> 2
+               OR NOT (coalesce(v_item->'nomineeIds'->>0, '') ~* v_uuid_re)
+               OR NOT (coalesce(v_item->'nomineeIds'->>1, '') ~* v_uuid_re) THEN
+                v_rejected := v_rejected || v_category_id::TEXT;
+                CONTINUE;
+            END IF;
+            v_a := (v_item->'nomineeIds'->>0)::UUID;
+            v_b := (v_item->'nomineeIds'->>1)::UUID;
+            IF v_a = v_b OR (
+                SELECT count(*) FROM public.award_nominees
+                WHERE id IN (v_a, v_b) AND category_id = v_category_id AND is_active
+            ) <> 2 THEN
+                v_rejected := v_rejected || v_category_id::TEXT;
+                CONTINUE;
+            END IF;
+            v_nominee_id := LEAST(v_a, v_b);
+            v_nominee2_id := GREATEST(v_a, v_b);
+        ELSIF v_item ? 'nomineeId' THEN
             -- Voto em indicado cadastrado
             IF NOT (coalesce(v_item->>'nomineeId', '') ~* v_uuid_re) THEN
                 v_rejected := v_rejected || v_category_id::TEXT;
@@ -1345,8 +1395,8 @@ BEGIN
             END IF;
         END IF;
 
-        INSERT INTO public.award_votes (category_id, nominee_id, voter_name, voter_phone, voter_email, ip, write_in_name, write_in_key, write_in_instagram)
-        VALUES (v_category_id, v_nominee_id, v_name, v_phone, v_email, nullif(trim(coalesce(p_ip, '')), ''), v_write_in, v_key, v_insta)
+        INSERT INTO public.award_votes (category_id, nominee_id, nominee2_id, voter_name, voter_phone, voter_email, ip, write_in_name, write_in_key, write_in_instagram)
+        VALUES (v_category_id, v_nominee_id, v_nominee2_id, v_name, v_phone, v_email, nullif(trim(coalesce(p_ip, '')), ''), v_write_in, v_key, v_insta)
         ON CONFLICT (voter_phone, category_id) DO NOTHING;
         GET DIAGNOSTICS v_inserted = ROW_COUNT;
 
@@ -1376,6 +1426,8 @@ $$;
 
 -- Apuração (só o painel vê): contagem por indicado + sinais de fraude para a liderança.
 -- verified = votantes cujo telefone ou e-mail aparece em algum pedido pago (informativo).
+-- Em categoria de dupla, nominees[].votes = participações em pares e pairs = ranking dos pares
+-- (b nulo = voto avulso anterior à dupla).
 CREATE OR REPLACE FUNCTION public.award_results()
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -1391,16 +1443,32 @@ BEGIN
                 'id', c.id, 'slug', c.slug, 'name', c.name, 'groupLabel', c.group_label, 'kind', c.kind,
                 'isActive', c.is_active, 'votingClosesAt', c.voting_closes_at, 'open', public.award_category_is_open(c),
                 'allowWriteIn', c.allow_write_in,
+                'pickCount', c.pick_count,
                 'total', (SELECT count(*) FROM public.award_votes v WHERE v.category_id = c.id),
                 'nominees', (
                     SELECT coalesce(jsonb_agg(jsonb_build_object('id', nv.id, 'name', nv.name, 'subtitle', nv.subtitle, 'isActive', nv.is_active, 'votes', nv.votes)
                                               ORDER BY nv.votes DESC, nv.sort_order, nv.name), '[]'::jsonb)
                     FROM (
                         SELECT n.id, n.name, n.subtitle, n.is_active, n.sort_order,
-                               (SELECT count(*) FROM public.award_votes v WHERE v.nominee_id = n.id) AS votes
+                               (SELECT count(*) FROM public.award_votes v WHERE v.category_id = c.id AND (v.nominee_id = n.id OR v.nominee2_id = n.id)) AS votes
                         FROM public.award_nominees n WHERE n.category_id = c.id
                     ) nv
                 ),
+                'pairs', CASE WHEN c.pick_count = 2 THEN (
+                    SELECT coalesce(jsonb_agg(jsonb_build_object(
+                                'a', jsonb_build_object('id', p.a_id, 'name', p.a_name),
+                                'b', CASE WHEN p.b_id IS NULL THEN NULL ELSE jsonb_build_object('id', p.b_id, 'name', p.b_name) END,
+                                'votes', p.votes)
+                            ORDER BY p.votes DESC, p.a_name, p.b_name), '[]'::jsonb)
+                    FROM (
+                        SELECT v.nominee_id AS a_id, na.name AS a_name, v.nominee2_id AS b_id, nb.name AS b_name, count(*) AS votes
+                        FROM public.award_votes v
+                        JOIN public.award_nominees na ON na.id = v.nominee_id
+                        LEFT JOIN public.award_nominees nb ON nb.id = v.nominee2_id
+                        WHERE v.category_id = c.id AND v.nominee_id IS NOT NULL
+                        GROUP BY v.nominee_id, na.name, v.nominee2_id, nb.name
+                    ) p
+                ) ELSE '[]'::jsonb END,
                 -- Nomes livres agrupados pela chave normalizada; name = grafia mais frequente
                 'writeInVotes', (SELECT count(*) FROM public.award_votes v WHERE v.category_id = c.id AND v.nominee_id IS NULL),
                 'writeIns', (
@@ -1601,6 +1669,12 @@ VALUES
   ('melhor_producao',        'Melhor Produção',                  'Quem levou mais visitantes, contando as estrelas do jogo.',                                                                                            NULL,                                  'live',   16, NULL),
   ('melhor_filme',           'Melhor Filme (Detetives do Ano)',  'A equipe que achou o Troféu Rocket. É o último prêmio da noite.',                                                                                      NULL,                                  'live',   17, NULL)
 ON CONFLICT (slug) DO NOTHING;
+
+-- Categorias de dupla: o votante escolhe duas pessoas e não há "Outra pessoa". Só aplica enquanto a
+-- categoria não tem voto, para rodar este arquivo de novo não desfazer ajustes feitos no painel.
+UPDATE public.award_categories c SET pick_count = 2, allow_write_in = false
+WHERE c.slug IN ('melhor_dupla_masc', 'melhor_dupla_fem')
+  AND NOT EXISTS (SELECT 1 FROM public.award_votes v WHERE v.category_id = c.id);
 
 -- ------------------------------------------------------------------------------
 -- 12c. CUPOM INICIAL (Rocket Gala 26'): 20% nos ingressos da Gala só para quem comprou o Day, sem validade e sem limite de usos.

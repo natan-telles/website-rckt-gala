@@ -16,6 +16,7 @@ interface CategoryInput {
   is_active?: unknown;
   voting_closes_at?: unknown;
   allow_write_in?: unknown;
+  pick_count?: unknown;
 }
 
 export interface AdminAwardNominee extends AwardNominee {
@@ -24,7 +25,7 @@ export interface AdminAwardNominee extends AwardNominee {
 
 export interface AdminAwardCategory extends AwardCategory {
   nominees: AdminAwardNominee[];
-  /** Total de votos (indicados + nomes livres) */
+  /** Total de votos (cédulas) da categoria, incluindo nomes livres. Em dupla, cada cédula conta uma vez */
   votes: number;
   /** Votos em nome livre ainda não promovidos a indicado */
   write_in_votes: number;
@@ -66,6 +67,10 @@ function parseInput(body: CategoryInput, partial: boolean) {
     if (typeof body.allow_write_in !== 'boolean') errors.push('Opção de nome livre inválida.');
     else updates.allow_write_in = body.allow_write_in;
   }
+  if (has('pick_count')) {
+    if (body.pick_count !== 1 && body.pick_count !== 2) errors.push('Escolhas por voto deve ser 1 ou 2.');
+    else updates.pick_count = body.pick_count;
+  }
   if (has('voting_closes_at')) {
     if (body.voting_closes_at === null || body.voting_closes_at === '') updates.voting_closes_at = null;
     else if (typeof body.voting_closes_at !== 'string' || Number.isNaN(Date.parse(body.voting_closes_at))) errors.push('Data de encerramento inválida.');
@@ -104,6 +109,16 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ success: false, error: error.message + hint }, { status: 500 });
     }
 
+    // Em dupla, award_vote_counts conta cada pessoa do par (participações): o total de cédulas vem de contagem própria
+    const pairCategoryIds = (categoriesRes.data ?? []).filter((c) => c.pick_count === 2).map((c) => c.id);
+    const pairTotals = await Promise.all(
+      pairCategoryIds.map(async (id) => {
+        const { count, error: countError } = await supabase.from('award_votes').select('id', { count: 'exact', head: true }).eq('category_id', id);
+        if (countError) throw new Error(countError.message);
+        return [id, count ?? 0] as const;
+      })
+    );
+
     const byNominee = new Map<string, number>();
     const byCategory = new Map<string, number>();
     const writeInByCategory = new Map<string, number>();
@@ -115,6 +130,7 @@ export async function GET(req: NextRequest) {
       else writeInByCategory.set(row.category_id, votes);
       byCategory.set(row.category_id, (byCategory.get(row.category_id) ?? 0) + votes);
     }
+    for (const [id, total] of pairTotals) byCategory.set(id, total);
 
     const now = Date.now();
     const data: AdminAwardCategory[] = (categoriesRes.data ?? []).map(({ award_nominees, ...c }) => ({
@@ -165,6 +181,16 @@ export async function PATCH(req: NextRequest) {
     const { updates, errors } = parseInput(rest, true);
     if (errors.length) return NextResponse.json({ success: false, error: errors.join(' ') }, { status: 400 });
     if (!Object.keys(updates).length) return NextResponse.json({ success: false, error: 'Nada para atualizar.' }, { status: 400 });
+    // Trocar entre voto simples e dupla com votos já gravados deixaria a apuração inconsistente
+    if (updates.pick_count !== undefined) {
+      const [current, votes] = await Promise.all([
+        supabase.from('award_categories').select('pick_count').eq('id', id).single(),
+        supabase.from('award_votes').select('id', { count: 'exact', head: true }).eq('category_id', id),
+      ]);
+      if (current.data && current.data.pick_count !== updates.pick_count && (votes.count ?? 0) > 0) {
+        return NextResponse.json({ success: false, error: 'Esta categoria já tem votos: não dá para mudar o número de escolhas por voto.' }, { status: 400 });
+      }
+    }
     const { data, error } = await supabase.from('award_categories').update(updates).eq('id', id).select('*').single();
     if (error) return NextResponse.json({ success: false, error: dbErrorMessage(error) }, { status: 400 });
     return NextResponse.json({ success: true, data });

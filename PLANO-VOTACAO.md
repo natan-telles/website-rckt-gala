@@ -75,6 +75,15 @@ Textos em `src/lib/event.ts` bloco `AWARDS`. Visual `gala-frame`, `font-display`
 
 CTA e FAQ na landing (`page.tsx` perto de :310), link no e-mail (`email.ts:278`), QR de `/votar` no telão via `ShareSiteQrModal`, CSV da apuração (molde `isExport` em `api/admin/orders/route.ts:65`), fotos dos indicados por URL, `award_anonymize()` pós-Gala.
 
+## Voto em dupla (11/12)
+
+Categorias `melhor_dupla_masc` e `melhor_dupla_fem`: o votante escolhe **duas** pessoas, sem "Outra pessoa".
+- Modelo: `award_categories.pick_count` (1|2) e `award_votes.nominee2_id`. O par fica na mesma linha, em ordem canônica (`nominee2_id > nominee_id`), então (A, B) = (B, A). `UNIQUE (voter_phone, category_id)` segue valendo. Voto antigo (só `nominee_id`) continua válido, sem backfill.
+- `cast_vote` (assinatura igual): categoria de dupla exige `{categoryId, nomineeIds:[a,b]}` com 2 indicados ativos, distintos, da categoria; `nomineeId` único e nome livre vão para `rejected`.
+- Apuração: ranking por **par** (`pairs`, b nulo = voto avulso antigo) e, abaixo, participações por pessoa (`nominees[].votes`, cada voto conta para as duas). `award_vote_counts` conta as duas pessoas; o total de cédulas da categoria no admin vem de contagem própria.
+- Migration: `supabase/migrations/2026-12-11-voto-dupla.rckt_gala.sql` (atualiza as categorias por slug, nunca por `group_label`).
+- Votos avulsos já gravados nessas categorias continuam contando e aparecem como "(voto avulso)".
+
 ## Riscos
 
 1. Fraude por múltiplos WhatsApps: possível, custa chips; auditoria para a liderança.

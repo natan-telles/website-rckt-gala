@@ -75,7 +75,7 @@ export const AWARDS = {
   thanks: 'Voto registrado. Nos vemos na premiação.',
   alreadyVoted: 'Este WhatsApp já votou. Cada pessoa vota uma vez só.',
   /** Função: (n) => frase sobre categorias que fecharam antes de o voto chegar */
-  rejectedNote: (n: number) => `${n} ${n === 1 ? 'categoria já estava encerrada e não foi contada' : 'categorias já estavam encerradas e não foram contadas'}.`,
+  rejectedNote: (n: number) => `${n} ${n === 1 ? 'categoria não foi contada (encerrada ou indicado indisponível); recarregue e tente de novo' : 'categorias não foram contadas (encerradas ou indicado indisponível); recarregue e tente de novo'}.`,
   closingLine: 'Nos vemos na premiação.',
   reviewWarning: 'Depois de confirmar não dá para mudar.',
   noChoice: 'Você não escolheu nenhum indicado.',
@@ -85,6 +85,11 @@ export const AWARDS = {
   writeInNamePlaceholder: 'Nome completo de quem você indica',
   writeInInstagramPlaceholder: '@instagram (opcional)',
   writeInTag: 'outra pessoa',
+  /** Categoria de dupla: o votante escolhe duas pessoas */
+  pairHint: 'Escolha duas pessoas para formar a dupla.',
+  /** Função: (n) => contador da dupla ("1 de 2 escolhidos") */
+  pairCounter: (n: number) => `${n} de 2 escolhidos`,
+  pairJoin: ' + ',
 };
 
 /** Idade mínima: deixe null até a organização confirmar */
