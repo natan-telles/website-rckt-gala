@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { AlertCircle, ArrowLeft, ArrowRight, Check, CheckCircle2, Clock, Loader2, Lock, UserPlus } from 'lucide-react';
 import type { VotingResponse } from '@/app/api/votacao/route';
@@ -174,6 +174,15 @@ function Ballot({ data }: { data: VotingData }) {
   const [result, setResult] = useState<CastVoteResult | null>(null);
 
   const current = categories[index];
+  // Ao trocar de categoria (ou de etapa) volta ao topo para o título aparecer sem rolar à mão
+  const firstRender = useRef(true);
+  useEffect(() => {
+    if (firstRender.current) {
+      firstRender.current = false;
+      return;
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }, [index, step]);
   const chosen = categories.filter((c) => isComplete(c, choices[c.id]));
   const chosenCount = chosen.length;
 
