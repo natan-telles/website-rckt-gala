@@ -448,51 +448,9 @@ function ResultsPanel({ results, onPromote }: { results: AwardResults; onPromote
       </div>
 
       <div className="grid md:grid-cols-2 gap-4">
-        {results.categories.filter((c) => c.kind === 'online').map((c) => {
-          // Líder = todos com a maior contagem; mais de um = empate (a liderança decide)
-          // Em dupla, o ranking que decide é o dos pares; o por pessoa é só participações
-          const isPairCategory = c.pickCount === 2;
-          const ranking = isPairCategory ? c.pairs : c.nominees;
-          const top = Math.max(...ranking.map((n) => n.votes), 0);
-          const leaders = top > 0 ? ranking.filter((n) => n.votes === top).length : 0;
-          const max = Math.max(top, 1);
-          const personTop = Math.max(...c.nominees.map((n) => n.votes), 0);
-          return (
-            <div key={c.id} className="bg-[#0E0B0C] border border-[#2A1A1C] p-4 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-display text-sm normal-case tracking-normal flex items-center gap-2">
-                  {c.name}
-                  {leaders > 1 && <Badge variant="outline" className="text-[7px] px-2 py-0.5 border-amber-400/50 text-amber-300">empate</Badge>}
-                </span>
-                <span className="text-[9px] text-[#7A6F66]">{c.total} {c.total === 1 ? 'voto' : 'votos'}</span>
-              </div>
-              {isPairCategory && c.pairs.map((p) => (
-                <div key={`${p.a.id}-${p.b?.id ?? 'solo'}`}>
-                  <div className="flex items-center justify-between gap-2 text-[11px] mb-1">
-                    <span className={top > 0 && p.votes === top ? 'text-[#C9A45C]' : ''}>
-                      {p.a.name}{p.b ? ` + ${p.b.name}` : ''}{!p.b && <span className="text-[#7A6F66]"> (voto avulso)</span>}
-                    </span>
-                    <span>{p.votes} {p.votes === 1 ? 'voto' : 'votos'}</span>
-                  </div>
-                  <Bar value={p.votes} max={max} />
-                </div>
-              ))}
-              {isPairCategory && !c.pairs.length && <p className="text-[10px] text-[#7A6F66]">Nenhum voto em dupla ainda.</p>}
-              {isPairCategory && c.nominees.length > 0 && <span className="font-label text-[7px] text-[#7A6F66] block pt-2">Participações em pares, por pessoa</span>}
-              {c.nominees.map((n) => (
-                <div key={n.id} className={n.isActive ? '' : 'opacity-50'}>
-                  <div className="flex items-center justify-between gap-2 text-[11px] mb-1">
-                    <span className={!isPairCategory && top > 0 && n.votes === top ? 'text-[#C9A45C]' : ''}>{n.name}</span>
-                    <span>{n.votes}</span>
-                  </div>
-                  <Bar value={n.votes} max={isPairCategory ? Math.max(personTop, 1) : max} />
-                </div>
-              ))}
-              {!c.nominees.length && <p className="text-[10px] text-[#7A6F66]">Sem indicados.</p>}
-              <WriteInResults category={c} leaderVotes={top} onPromote={onPromote} />
-            </div>
-          );
-        })}
+        {results.categories.filter((c) => c.kind === 'online').map((c) => (
+          <ResultCategoryCard key={c.id} category={c} onPromote={onPromote} />
+        ))}
       </div>
 
       {(a.emailsWithManyPhones.length > 0 || a.topIps.length > 0) && (
@@ -511,6 +469,87 @@ function ResultsPanel({ results, onPromote }: { results: AwardResults; onPromote
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Quantos colocados aparecem antes de "Ver todos" */
+const TOP_N = 3;
+
+/**
+ * Corta a lista (já ordenada por votos) nos TOP_N primeiros, mantendo quem empata com o último
+ * colocado exibido, para o corte nunca esconder um empate no 3º lugar.
+ */
+function topWithTies<T extends { votes: number }>(list: T[], n: number): T[] {
+  if (list.length <= n) return list;
+  const cutoff = list[n - 1].votes;
+  return list.filter((item, i) => i < n || item.votes === cutoff);
+}
+
+// Card de uma categoria na apuração: mostra só os 3 primeiros, com botão para expandir e ver todos
+function ResultCategoryCard({ category: c, onPromote }: { category: ResultCategory; onPromote: (input: PromoteForm) => Promise<boolean> }) {
+  const [expanded, setExpanded] = useState(false);
+  // Líder = todos com a maior contagem; mais de um = empate (a liderança decide)
+  // Em dupla, o ranking que decide é o dos pares; o por pessoa é só participações
+  const isPairCategory = c.pickCount === 2;
+  const ranking = isPairCategory ? c.pairs : c.nominees;
+  const top = Math.max(...ranking.map((n) => n.votes), 0);
+  const leaders = top > 0 ? ranking.filter((n) => n.votes === top).length : 0;
+  const max = Math.max(top, 1);
+  const personTop = Math.max(...c.nominees.map((n) => n.votes), 0);
+
+  const pairsShown = expanded ? c.pairs : topWithTies(c.pairs, TOP_N);
+  const nomineesShown = expanded ? c.nominees : topWithTies(c.nominees, TOP_N);
+  const hiddenCount = (c.pairs.length - pairsShown.length) + (c.nominees.length - nomineesShown.length);
+  const canToggle = expanded || hiddenCount > 0;
+
+  return (
+    <div className="bg-[#0E0B0C] border border-[#2A1A1C] p-4 space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-display text-sm normal-case tracking-normal flex items-center gap-2">
+          {c.name}
+          {leaders > 1 && <Badge variant="outline" className="text-[7px] px-2 py-0.5 border-amber-400/50 text-amber-300">empate</Badge>}
+        </span>
+        <span className="text-[9px] text-[#7A6F66]">{c.total} {c.total === 1 ? 'voto' : 'votos'}</span>
+      </div>
+      {isPairCategory && pairsShown.map((p, i) => (
+        <div key={`${p.a.id}-${p.b?.id ?? 'solo'}`}>
+          <div className="flex items-center justify-between gap-2 text-[11px] mb-1">
+            <span className={top > 0 && p.votes === top ? 'text-[#C9A45C]' : ''}>
+              <span className="text-[#7A6F66] mr-1.5">{i + 1}º</span>
+              {p.a.name}{p.b ? ` + ${p.b.name}` : ''}{!p.b && <span className="text-[#7A6F66]"> (voto avulso)</span>}
+            </span>
+            <span>{p.votes} {p.votes === 1 ? 'voto' : 'votos'}</span>
+          </div>
+          <Bar value={p.votes} max={max} />
+        </div>
+      ))}
+      {isPairCategory && !c.pairs.length && <p className="text-[10px] text-[#7A6F66]">Nenhum voto em dupla ainda.</p>}
+      {isPairCategory && c.nominees.length > 0 && <span className="font-label text-[7px] text-[#7A6F66] block pt-2">Participações em pares, por pessoa</span>}
+      {nomineesShown.map((n, i) => (
+        <div key={n.id} className={n.isActive ? '' : 'opacity-50'}>
+          <div className="flex items-center justify-between gap-2 text-[11px] mb-1">
+            <span className={!isPairCategory && top > 0 && n.votes === top ? 'text-[#C9A45C]' : ''}>
+              {!isPairCategory && <span className="text-[#7A6F66] mr-1.5">{i + 1}º</span>}
+              {n.name}
+            </span>
+            <span>{n.votes}</span>
+          </div>
+          <Bar value={n.votes} max={isPairCategory ? Math.max(personTop, 1) : max} />
+        </div>
+      ))}
+      {!c.nominees.length && <p className="text-[10px] text-[#7A6F66]">Sem indicados.</p>}
+      {canToggle && (
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => setExpanded((v) => !v)}
+          className="w-full h-7 text-[10px] border border-[#2A1A1C] hover:border-[#C9A45C] gap-1"
+        >
+          {expanded ? <>Mostrar só os {TOP_N} primeiros <ChevronUp className="size-3" /></> : <>Ver todos (+{hiddenCount}) <ChevronDown className="size-3" /></>}
+        </Button>
+      )}
+      <WriteInResults category={c} leaderVotes={top} onPromote={onPromote} />
     </div>
   );
 }
