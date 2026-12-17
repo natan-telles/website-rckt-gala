@@ -77,6 +77,8 @@ function VotingPanel({ password }: { password: string }) {
   const [expanded, setExpanded] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [results, setResults] = useState<AwardResults | null>(null);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [bulkClosesAt, setBulkClosesAt] = useState('');
 
   const load = useCallback(
     () =>
@@ -150,6 +152,29 @@ function VotingPanel({ password }: { password: string }) {
     const closed = json.closed ?? 0;
     notify(json.success, json.success ? `Votação encerrada em ${closed} ${closed === 1 ? 'categoria' : 'categorias'}.` : json.error ?? 'Erro.');
     void load();
+  };
+
+  const toggleSelected = (id: string) => setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  const allSelected = categories.length > 0 && selected.length === categories.length;
+
+  // Mesmo prazo para todas as categorias marcadas (campo vazio = tirar o prazo)
+  const applyBulkClosesAt = async () => {
+    if (!selected.length) return;
+    const label = bulkClosesAt ? `encerrar em ${formatDateTime(new Date(bulkClosesAt).toISOString())}` : 'tirar o prazo';
+    if (!confirm(`Alterar ${selected.length} ${selected.length === 1 ? 'categoria' : 'categorias'}: ${label}?`)) return;
+    setSaving(true);
+    const json = await adminFetch<{ updated?: number }>(password, '/api/admin/votacao', {
+      method: 'PATCH',
+      body: JSON.stringify({ ids: selected, voting_closes_at: bulkClosesAt ? new Date(bulkClosesAt).toISOString() : null }),
+    });
+    setSaving(false);
+    const updated = json.updated ?? 0;
+    notify(json.success, json.success ? `Prazo alterado em ${updated} ${updated === 1 ? 'categoria' : 'categorias'}.` : json.error ?? 'Erro ao alterar o prazo.');
+    if (json.success) {
+      setSelected([]);
+      setBulkClosesAt('');
+      void load();
+    }
   };
 
   const nextNomineeOrder = (c: AdminAwardCategory) => (c.nominees.at(-1)?.sort_order ?? 0) + 1;
@@ -280,6 +305,23 @@ function VotingPanel({ password }: { password: string }) {
         </form>
       )}
 
+      {categories.length > 0 && (
+        <div className="gala-frame--thin bg-[#160F10] p-3 flex flex-col sm:flex-row sm:items-center gap-3 text-xs">
+          <label className="flex items-center gap-2 cursor-pointer text-[#B8ADA0]">
+            <input type="checkbox" checked={allSelected} onChange={() => setSelected(allSelected ? [] : categories.map((c) => c.id))} aria-label="Selecionar todas as categorias" />
+            {selected.length ? `${selected.length} ${selected.length === 1 ? 'selecionada' : 'selecionadas'}` : 'Selecionar todas'}
+          </label>
+          {selected.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
+              <span className="font-label text-[8px] text-[#7A6F66]">Encerra em</span>
+              <input type="datetime-local" value={bulkClosesAt} onChange={(e) => setBulkClosesAt(e.target.value)} className="input-gala w-auto" aria-label="Nova data de encerramento" />
+              <Button variant="gold" size="sm" onClick={() => void applyBulkClosesAt()} disabled={saving} className="gap-2"><Save className="size-3.5" /> {bulkClosesAt ? 'Aplicar prazo' : 'Remover prazo'}</Button>
+              <Button variant="ghost" size="sm" onClick={() => setSelected([])} className="border border-[#2A1A1C] hover:border-[#C9A45C]">Limpar</Button>
+            </div>
+          )}
+        </div>
+      )}
+
       <div className="space-y-2">
         {categories.map((c) => {
           const isExpanded = expanded === c.id;
@@ -288,6 +330,7 @@ function VotingPanel({ password }: { password: string }) {
               <div className="grid grid-cols-2 md:grid-cols-[2fr_1fr_auto] gap-3 items-center">
                 <div className="col-span-2 md:col-span-1">
                   <div className="flex items-center gap-2 flex-wrap">
+                    <input type="checkbox" checked={selected.includes(c.id)} onChange={() => toggleSelected(c.id)} aria-label={`Selecionar ${c.name}`} />
                     <span className="font-display text-sm normal-case tracking-normal">{c.name}</span>
                     <CategoryStatus c={c} />
                     {c.pick_count === 2 && <Badge variant="outline" className="text-[7px] px-2 py-0.5 border-[#C9A45C]/50 text-[#C9A45C]">dupla</Badge>}

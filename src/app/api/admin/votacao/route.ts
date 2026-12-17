@@ -6,6 +6,8 @@ import { isUuid } from '@/lib/payments/service';
 import { isAwardCategoryOpen } from '@/lib/awards';
 import type { AwardCategory, AwardNominee } from '@/types/database';
 
+const MAX_BULK = 100;
+
 interface CategoryInput {
   slug?: unknown;
   name?: unknown;
@@ -162,14 +164,27 @@ export async function POST(req: NextRequest) {
   }
 }
 
-// Edita uma categoria (id) ou, com closeAll = true, encerra todas as online ainda abertas (close_award_voting)
+// Edita uma categoria (id), o prazo de várias (ids + voting_closes_at) ou, com closeAll = true, encerra todas as online ainda abertas (close_award_voting)
 export async function PATCH(req: NextRequest) {
   if (!checkAdminAuth(req)) return NextResponse.json({ success: false, error: 'Não autorizado' }, { status: 401 });
   if (!isSupabaseConfigured()) return NextResponse.json({ success: false, error: 'Supabase não está configurado.' }, { status: 500 });
 
   try {
-    const { id, closeAll, ...rest } = (await req.json()) as CategoryInput & { id?: string; closeAll?: boolean };
+    const { id, ids, closeAll, ...rest } = (await req.json()) as CategoryInput & { id?: string; ids?: unknown; closeAll?: boolean };
     const supabase = createAdminClient();
+
+    // Prazo em lote: o mesmo voting_closes_at (ou null = sem prazo) para várias categorias de uma vez
+    if (ids !== undefined) {
+      if (!Array.isArray(ids) || !ids.length || ids.length > MAX_BULK || !ids.every((x) => typeof x === 'string' && isUuid(x))) {
+        return NextResponse.json({ success: false, error: 'Selecione as categorias.' }, { status: 400 });
+      }
+      if (rest.voting_closes_at === undefined) return NextResponse.json({ success: false, error: 'Informe a data de encerramento.' }, { status: 400 });
+      const { updates, errors } = parseInput({ voting_closes_at: rest.voting_closes_at }, true);
+      if (errors.length) return NextResponse.json({ success: false, error: errors.join(' ') }, { status: 400 });
+      const { data, error } = await supabase.from('award_categories').update(updates).in('id', ids as string[]).select('id');
+      if (error) return NextResponse.json({ success: false, error: dbErrorMessage(error) }, { status: 400 });
+      return NextResponse.json({ success: true, updated: data?.length ?? 0 });
+    }
 
     if (closeAll === true) {
       const { data, error } = await supabase.rpc('close_award_voting');
