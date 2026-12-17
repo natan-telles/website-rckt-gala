@@ -17,6 +17,18 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 
 type StatusFilter = 'all' | OrderStatus;
+// Evento: "both" (Gala + Day) aparece nos dois filtros
+type EventFilter = 'all' | 'gala' | 'day';
+
+const EVENT_FILTERS: Array<{ value: EventFilter; label: string }> = [
+  { value: 'all', label: 'Todos os eventos' },
+  { value: 'gala', label: 'Ingressos Gala' },
+  { value: 'day', label: 'Ingressos Day' },
+];
+
+function matchesEvent(access: TicketAccess, filter: EventFilter) {
+  return filter === 'all' || access === 'both' || access === filter;
+}
 
 const STATUS_LABELS: Record<OrderStatus, { label: string; color: string }> = {
   paid: { label: 'Pago', color: 'text-emerald-400 border-emerald-500/40 bg-emerald-950/30' },
@@ -94,6 +106,7 @@ function OrdersPanel({ password }: { password: string }) {
   const [feedback, setFeedback] = useState<{ ok: boolean; text: string } | null>(null);
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<StatusFilter>('all');
+  const [eventFilter, setEventFilter] = useState<EventFilter>('all');
   const [expanded, setExpanded] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [showCourtesy, setShowCourtesy] = useState(false);
@@ -145,6 +158,9 @@ function OrdersPanel({ password }: { password: string }) {
     }
     return json.data;
   };
+
+  // O filtro de evento é local: o volume de pedidos é pequeno e evita mudar o SQL
+  const visibleOrders = orders.filter((o) => matchesEvent(o.access, eventFilter));
 
   const notify = (ok: boolean, text: string) => {
     setFeedback({ ok, text });
@@ -201,8 +217,9 @@ function OrdersPanel({ password }: { password: string }) {
   };
 
   const exportOrders = async () => {
-    const all = await fetchAllForExport();
-    if (!all) return;
+    const fetched = await fetchAllForExport();
+    if (!fetched) return;
+    const all = fetched.filter((o) => matchesEvent(o.access, eventFilter));
     const rows = [
       ['Data', 'Status', 'Tipo', 'Comprador', 'WhatsApp', 'E-mail', 'Idade', 'Instagram', 'Ingresso', 'Acesso', 'Qtd', 'Pagamento', 'Valor', 'Pago em', 'Códigos', 'Convidados', 'Origem', 'Obs', 'Cupom', 'Desconto'],
       ...all.map((o) => [
@@ -315,6 +332,14 @@ function OrdersPanel({ password }: { password: string }) {
             <Search className="w-4 h-4 text-[#7A6F66] absolute left-3 top-3 pointer-events-none" />
             <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Nome, e-mail, WhatsApp, código ou convidado" className="pl-10" />
           </div>
+          <div className="w-36 sm:w-44">
+            <Select value={eventFilter} onValueChange={(v) => setEventFilter(v as EventFilter)}>
+              <SelectTrigger aria-label="Filtrar por evento"><SelectValue /></SelectTrigger>
+              <SelectContent>
+                {EVENT_FILTERS.map((f) => <SelectItem key={f.value} value={f.value}>{f.label}</SelectItem>)}
+              </SelectContent>
+            </Select>
+          </div>
           <div className="hidden sm:block sm:w-56">
             <Select value={status} onValueChange={(v) => setStatus(v as StatusFilter)}>
               <SelectTrigger aria-label="Filtrar por status"><SelectValue /></SelectTrigger>
@@ -350,9 +375,9 @@ function OrdersPanel({ password }: { password: string }) {
       {/* LISTA */}
       <section className="space-y-2">
         <p className="font-label text-[8px] text-[#7A6F66]">
-          {loading ? 'Carregando...' : `${orders.length}${nextBefore ? '+' : ''} ${orders.length === 1 ? 'pedido' : 'pedidos'}${stats ? ` · ${stats.total} no total` : ''}`}
+          {loading ? 'Carregando...' : `${visibleOrders.length}${nextBefore ? '+' : ''} ${visibleOrders.length === 1 ? 'pedido' : 'pedidos'}${stats ? ` · ${stats.total} no total` : ''}`}
         </p>
-        {orders.map((order) => {
+        {visibleOrders.map((order) => {
           const open = expanded === order.id;
           const st = STATUS_LABELS[order.status];
           return (
